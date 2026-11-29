@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Rotary Position Embeddings (RoPE): Teaching Attention Relative Distance by Spinning Vectors</title>
+
+  <link rel="stylesheet" href="katex/katex.min.css" onerror="this.onerror=null;this.href='https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css';">
+  <script defer src="katex/katex.min.js" onerror="this.onerror=null;this.src='https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js';"></script>
+  <script defer src="katex/contrib/auto-render.min.js" onerror="this.onerror=null;this.src='https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js';"></script>
+  <link rel="stylesheet" href="common.css">
+  <script src="common.js"></script>
+</head>
+<body>
+  <main>
+    <h1>Rotary Position Embeddings (RoPE): Teaching Attention Relative Distance by Spinning Vectors</h1>
+
+    <p>
+      On its own, a Transformer's <span class="term" data-term="self-attention">self-attention</span> layer has no idea what order a sentence is in. If you feed it <code>"The dog bit the man"</code> and <code>"The man bit the dog"</code> without position information, every query-key dot product comes out identical. The model sees an unordered bag of words.
+    </p>
+    <p>
+      The original 2017 Transformer tried to fix this with <span class="term" data-term="abs-pe">additive absolute position embeddings</span>: before layer 1, you take a position vector $p_m$ for slot $m$ and add it directly onto the word embedding ($x_m + p_m$). That works, but it has two annoying flaws. First, adding position onto word meaning muddies the vector before attention even runs. Second, it teaches the model <em>absolute</em> slot numbers instead of <em>relative</em> distance. If the phrase <code>"not good"</code> sits at positions $(2, 3)$ in one prompt and $(502, 503)$ in a longer prompt, their additive vectors look different even though the two words are still right next to each other (distance $1$).
+    </p>
+    <p>
+      In 2021, Jianlin Su and colleagues asked a sharp geometric question in their RoFormer paper: instead of <em>adding</em> a position vector to the token embedding at the bottom of the network, what if we leave the vector's length alone and <strong>rotate</strong> each <span class="term" data-term="sym-q">query $q$</span> and <span class="term" data-term="sym-k">key $k$</span> inside every attention layer by an angle proportional to its token index? Because the dot product of two rotated 2D vectors depends only on their <span class="term" data-term="rel-offset">relative angle difference</span>, <span class="term" data-term="rope">Rotary Position Embeddings (RoPE)</span> turn an absolute rotation on each token into a pure relative-distance signal inside the attention score—and have become the default in Llama, Mistral, Qwen, and Gemma.
+    </p>
+
+    <h2>1. The 2D Rotation Trick: Absolute Angles Become Relative Dot Products</h2>
+    <p>
+      To see why rotation is special, start with a tiny 2-dimensional query vector <span class="term" data-term="sym-q">$q \in \mathbb{R}^2$</span> at token position <span class="term" data-term="sym-m">$m$</span> and a 2-dimensional key vector <span class="term" data-term="sym-k">$k \in \mathbb{R}^2$</span> at token position <span class="term" data-term="sym-n">$n$</span>. Instead of adding anything to $q$ or $k$, RoPE picks a base step angle <span class="term" data-term="sym-theta">$\theta$</span> and rotates $q$ counterclockwise by angle $m\theta$ and $k$ counterclockwise by angle $n\theta$ using a standard <span class="term" data-term="rot-matrix">2D rotation matrix $R(m\theta)$</span>:
+    </p>
+
+    <div class="math-block">
+      $$\tilde{q}_m = R(m\theta)\,q = \begin{pmatrix} \cos m\theta & -\sin m\theta \\ \sin m\theta & \cos m\theta \end{pmatrix} \begin{pmatrix} q_1 \\ q_2 \end{pmatrix}$$
+    </div>
+
+    <div class="figure-box">
+      <svg viewBox="0 0 600 245" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Diagram showing how rotating query q by m*theta and key k by n*theta leaves their relative angle difference (m-n)*theta unchanged">
+        <defs>
+          <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#000"/>
+          </marker>
+        </defs>
+
+        <!-- LEFT PANEL: 2D ROTATION AT POSITIONS m=1, n=2 -->
+        <text x="150" y="20" font-family="sans-serif" font-size="12.5" font-weight="bold" text-anchor="middle" fill="#000">1. Tokens at Positions m = 1, n = 2 (Gap = 1)</text>
+        <!-- Axes -->
+        <line x1="40" y1="185" x2="255" y2="185" stroke="#000" stroke-width="1.2"/>
+        <line x1="65" y1="205" x2="65" y2="38" stroke="#000" stroke-width="1.2"/>
+        <!-- Quarter circle guide -->
+        <path d="M 205 185 A 140 140 0 0 0 65 45" fill="none" stroke="#888" stroke-width="1.2" stroke-dasharray="3,3"/>
+
+        <!-- Vector q rotated by 1*theta (30 deg) -->
+        <line x1="65" y1="185" x2="186" y2="115" stroke="#000" stroke-width="2.4" marker-end="url(#arr)"/>
+        <text x="218" y="114" font-family="monospace" font-size="11.5" font-weight="bold" text-anchor="middle">q&#771; (m=1: 1&theta;)</text>
+
+        <!-- Vector k rotated by 2*theta (60 deg) -->
+        <line x1="65" y1="185" x2="135" y2="64" stroke="#000" stroke-width="2.4" stroke-dasharray="5,3" marker-end="url(#arr)"/>
+        <text x="165" y="54" font-family="monospace" font-size="11.5" font-weight="bold" text-anchor="middle">k&#771; (n=2: 2&theta;)</text>
+
+        <!-- Angle wedge between them -->
+        <path d="M 134 145 A 80 80 0 0 0 105 116" fill="none" stroke="#000" stroke-width="1.8"/>
+        <text x="148" y="130" font-family="sans-serif" font-size="11" font-weight="bold">&Delta; = 1&theta;</text>
+
+        <line x1="296" y1="16" x2="296" y2="230" stroke="#000" stroke-width="1.2" stroke-dasharray="3,3"/>
+
+        <!-- RIGHT PANEL: SHIFTED TO POSITIONS m=4, n=5 -->
+        <text x="450" y="20" font-family="sans-serif" font-size="12.5" font-weight="bold" text-anchor="middle" fill="#000">2. Shifted to Positions m = 4, n = 5 (Still Gap = 1)</text>
+        <!-- Axes -->
+        <line x1="340" y1="185" x2="565" y2="185" stroke="#000" stroke-width="1.2"/>
+        <line x1="450" y1="205" x2="450" y2="38" stroke="#000" stroke-width="1.2"/>
+        <path d="M 570 185 A 120 120 0 0 0 330 185" fill="none" stroke="#888" stroke-width="1.2" stroke-dasharray="3,3"/>
+
+        <!-- Vector q rotated by 4*theta (120 deg) -->
+        <line x1="450" y1="185" x2="390" y2="81" stroke="#000" stroke-width="2.4" marker-end="url(#arr)"/>
+        <text x="380" y="68" font-family="monospace" font-size="11.5" font-weight="bold" text-anchor="middle">q&#771; (m=4: 4&theta;)</text>
+
+        <!-- Vector k rotated by 5*theta (150 deg) -->
+        <line x1="450" y1="185" x2="346" y2="125" stroke="#000" stroke-width="2.4" stroke-dasharray="5,3" marker-end="url(#arr)"/>
+        <text x="342" y="146" font-family="monospace" font-size="11.5" font-weight="bold" text-anchor="middle">k&#771; (n=5: 5&theta;)</text>
+
+        <!-- Angle wedge between them -->
+        <path d="M 412 120 A 75 75 0 0 0 385 147" fill="none" stroke="#000" stroke-width="1.8"/>
+        <text x="366" y="112" font-family="sans-serif" font-size="11" font-weight="bold">&Delta; = 1&theta;</text>
+
+        <text x="300" y="228" font-family="sans-serif" font-size="11.5" font-weight="bold" text-anchor="middle">Shifting both tokens forward by +3 spins both vectors together, so their dot product q&#771;&middot;k&#771; stays identical!</text>
+      </svg>
+      <div class="figure-caption"><strong>Figure 1:</strong> Because rotation preserves vector length and only changes direction, shifting a pair of tokens from slots $(1, 2)$ to slots $(4, 5)$ rotates both vectors by the exact same extra $+3\theta$. The angle between them remains $(m - n)\theta = -\theta$, so their attention dot product never changes.</div>
+    </div>
+
+    <p>
+      Now watch what happens when attention computes the dot product between the rotated query $\tilde{q}_m$ and the rotated key $\tilde{k}_n$. Because the transpose of a rotation matrix by $+m\theta$ is simply a backward rotation by $-m\theta$, the two rotations combine into a single rotation by the <span class="term" data-term="rel-offset">relative offset $(n - m)\theta$</span>:
+    </p>
+
+    <div class="math-block">
+      $$\tilde{q}_m^\top \tilde{k}_n = \bigl(R(m\theta)q\bigr)^\top \bigl(R(n\theta)k\bigr) = q^\top R(m\theta)^\top R(n\theta)\,k = q^\top R\bigl((n - m)\theta\bigr)\,k$$
+    </div>
+
+    <p>
+      Look at that right-hand side: the absolute positions $m$ and $n$ have completely vanished on their own, leaving only their difference $n - m$. Even better, you never have to compute an expensive $T \times T$ matrix of pairwise relative biases before attention (the way T5 or ALiBi does). You rotate each token's $q$ and $k$ <em>once</em> in $O(T)$ time using its own absolute index $m$, and standard matrix multiplication $QK^\top$ automatically yields relative attention scores—making RoPE plug-and-play with <span class="term" data-term="flash-attn">FlashAttention</span> and <span class="term" data-term="kv-cache">KV-caching</span>.
+    </p>
+
+    <div class="worked">
+      <p><strong>Worked Example (Mental-math 2D rotation at $\theta = 90^\circ$ confirming shift invariance):</strong></p>
+      <p>
+        Suppose both query and key before rotation point straight along the x-axis: $q = [2,\; 0]^\top$ and $k = [3,\; 0]^\top$ (unrotated dot product $q^\top k = \mathbf{6}$), and the step angle is $\theta = 90^\circ$ ($\pi/2$ radians, so every position step turns the vector $90^\circ$ counterclockwise):<br>
+        1. <strong>Case A — Same position ($m = 1, n = 1$, relative distance $0$):</strong> Both rotate by $90^\circ$ onto the y-axis: $\tilde{q}_1 = [0,\; 2]^\top$ and $\tilde{k}_1 = [0,\; 3]^\top$. Their dot product is $0(0) + 2(3) = \mathbf{6}$.<br>
+        2. <strong>Case B — Shifted forward together ($m = 2, n = 2$, still distance $0$):</strong> Both rotate by $180^\circ$ to the negative x-axis: $\tilde{q}_2 = [-2,\; 0]^\top$ and $\tilde{k}_2 = [-3,\; 0]^\top$. Their dot product is $(-2)(-3) + 0 = \mathbf{6}$ (identical!).<br>
+        3. <strong>Case C — Adjacent tokens ($m = 1, n = 2$, relative distance $1$):</strong> $\tilde{q}_1 = [0,\; 2]^\top$ ($90^\circ$) and $\tilde{k}_2 = [-3,\; 0]^\top$ ($180^\circ$) are perpendicular, giving dot product $0(-3) + 2(0) = \mathbf{0}$.<br>
+        4. <strong>Case D — Two steps apart ($m = 1, n = 3$, relative distance $2$):</strong> $\tilde{q}_1 = [0,\; 2]^\top$ ($90^\circ$) and $\tilde{k}_3 = [0,\; -3]^\top$ ($270^\circ$) point in opposite directions, giving dot product $0(0) + 2(-3) = \mathbf{-6}$.
+      </p>
+    </div>
+
+    <details class="mcq-box" data-correct="B" data-topic="Check 1: 2D RoPE Rotation &amp; Relative Shift Invariance">
+      <p>Using the same 2D vectors $q = [2,\; 0]^\top$, $k = [3,\; 0]^\top$ and step angle <span class="term" data-term="sym-theta">$\theta = 90^\circ$</span> from the worked example above, what is the RoPE dot product $\tilde{q}_m^\top \tilde{k}_n$ when the query sits at position <span class="term" data-term="sym-m">$m = 10$</span> and the key sits at position <span class="term" data-term="sym-n">$n = 12$</span>?</p>
+      <label class="mcq-option" data-explain="You don't need to track 900 degrees and 1080 degrees separately; relative distance n - m = 12 - 10 = 2 steps of 90 degrees is 180 degrees (opposite directions), giving -6, not +6.">$+6$, because $10$ and $12$ are both even numbers.</label>
+      <label class="mcq-option" data-explain="Correct. The relative distance is n - m = 12 - 10 = 2 steps, which is a 2 * 90 = 180 degree relative rotation—the exact same relative offset as (m=1, n=3) in Case D, giving 6 * cos(180 deg) = -6.">$\mathbf{-6}$, because the relative offset is $n - m = 12 - 10 = 2$ steps ($2 \times 90^\circ = 180^\circ$), identical to $(m=1, n=3)$.</label>
+      <label class="mcq-option" data-explain="A dot product of 0 occurs when the relative angle is 90 or 270 degrees (distance 1 or 3), not 180 degrees (distance 2).">$0$, because any position index above $4$ overflows the unit circle.</label>
+    </details>
+
+    <h2>2. Scaling to $d$ Dimensions: A Bank of Clocks Spinning at Different Speeds</h2>
+    <p>
+      Real attention heads don't have just 2 dimensions; a typical head in Llama has <span class="term" data-term="sym-d">$d = 128$</span> dimensions. How do you extend a 2D planar rotation to a $128$-dimensional vector?
+    </p>
+    <p>
+      RoPE does the simplest thing possible: it slices the $d$-dimensional query (or key) into <span class="term" data-term="dim-pairs">$d/2$ independent 2D pairs</span>—$(q_1, q_2)$, $(q_3, q_4)$, all the way to $(q_{d-1}, q_d)$—and rotates each pair in its own 2D plane by its own frequency <span class="term" data-term="sym-thetai">$\theta_i$</span>. If every pair spun at the same speed, the whole vector would repeat itself every $2\pi / \theta$ tokens, and the model wouldn't be able to tell whether two words were 4 tokens apart or 1,004 tokens apart.
+    </p>
+    <p>
+      Instead, think of the $d/2$ pairs as the hands on a bank of clocks spinning from very fast to very slow, governed by a geometric frequency schedule with <span class="term" data-term="base-freq">base wavelength $\Theta$</span> (originally $10{,}000$, and raised to $500{,}000$ in Llama-3):
+    </p>
+
+    <div class="math-block">
+      $$\theta_i = \Theta^{-2(i-1)/d} = \frac{1}{\Theta^{2(i-1)/d}}, \qquad i \in \bigl\{1, 2, \dots, d/2\bigr\}$$
+    </div>
+
+    <p>
+      The first pair ($i = 1$) has frequency $\theta_1 = \Theta^0 = \mathbf{1\text{ radian per token}}$ (about $57.3^\circ$ per token), completing a full $360^\circ$ lap every $2\pi \approx 6.28$ tokens—a fast second-hand that distinguishes immediate neighbors ($n - m = 1$ vs. $2$). The last pair ($i = d/2$) spins thousands of times slower ($\theta_{d/2} \approx 1/\Theta$ radians per token), acting like an hour-hand that barely moves over a single sentence but tracks whether a paragraph is $500$ or $4{,}000$ tokens away.
+    </p>
+    <p>
+      In code, you never actually multiply by a giant $d \times d$ block-diagonal matrix full of zeros. Because each 2D pair $(x_1, x_2)$ only mixes with itself, you compute RoPE in two element-wise vector operations by pairing the vector with its sign-flipped twin <span class="term" data-term="rotate-half">$\text{rotate\_half}(x) = [-x_2,\; x_1,\; -x_4,\; x_3,\; \dots]$</span>:
+    </p>
+
+    <div class="math-block">
+      $$\text{RoPE}(x, m) = x \odot \cos(m\boldsymbol{\theta}) \;+\; \text{rotate\_half}(x) \odot \sin(m\boldsymbol{\theta})$$
+    </div>
+
+    <div class="worked">
+      <p><strong>Worked Example (Multi-frequency clock bank for head dimension $d = 4$ and base $\Theta = 100$):</strong></p>
+      <p>
+        With $d = 4$, a query vector $q = [q_1, q_2, q_3, q_4]$ splits into $d/2 = \mathbf{2\text{ pairs}}$:<br>
+        1. <strong>Pair 1 ($i = 1$, fast local clock):</strong> Exponent is $-2(0)/4 = 0$, so $\theta_1 = 100^0 = \mathbf{1\text{ rad/token}}$. At position $m = 10$, Pair 1 has rotated by $10 \times 1 = \mathbf{10\text{ radians}}$.<br>
+        2. <strong>Pair 2 ($i = 2$, slow long-range clock):</strong> Exponent is $-2(1)/4 = -1/2$, so $\theta_2 = 100^{-1/2} = \frac{1}{\sqrt{100}} = \mathbf{\frac{1}{10} = 0.1\text{ rad/token}}$ ($10\times$ slower). At position $m = 10$, Pair 2 has rotated by only $10 \times 0.1 = \mathbf{1\text{ radian}}$.
+      </p>
+    </div>
+
+    <details class="mcq-box" data-correct="C" data-topic="Check 2: Multi-Frequency RoPE Schedule Math">
+      <p>Suppose a small attention head has dimension <span class="term" data-term="sym-d">$d = 4$</span> and uses RoPE base <span class="term" data-term="base-freq">$\Theta = 16$</span>, where $\theta_i = \Theta^{-2(i-1)/d}$ for pair index $i \in \{1, 2\}$. What are the rotation speeds $\theta_1$ (Pair 1) and $\theta_2$ (Pair 2), and through what angle has Pair 2 rotated at token position <span class="term" data-term="sym-m">$m = 8$</span>?</p>
+      <label class="mcq-option" data-explain="Pair 2 uses exponent -2(2-1)/4 = -2/4 = -1/2, so 16^(-1/2) = 1/sqrt(16) = 1/4, not 1/16.">$\theta_1 = 1,\; \theta_2 = \frac{1}{16}$, giving angle $\frac{8}{16} = 0.5\text{ rad}$ at $m = 8$.</label>
+      <label class="mcq-option" data-explain="Pair 1 and Pair 2 never spin at the same speed; Pair 2 spins slower by a factor of sqrt(16) = 4.">$\theta_1 = 1,\; \theta_2 = 1$, giving angle $8\text{ rad}$ at $m = 8$.</label>
+      <label class="mcq-option" data-explain="Correct. For i=1, 16^0 = 1 rad/token. For i=2, 16^(-2/4) = 16^(-1/2) = 1/sqrt(16) = 1/4 rad/token. At position m = 8, Pair 2 rotates by m * theta_2 = 8 * (1/4) = 2 radians.">$\theta_1 = 1\text{ rad/token}$ and $\theta_2 = 16^{-1/2} = \mathbf{\frac{1}{4}\text{ rad/token}}$, giving angle $8 \times \frac{1}{4} = \mathbf{2\text{ radians}}$ at $m = 8$.</label>
+    </details>
+
+    <details class="mcq-box" data-correct="A" data-topic="Check 3: Why RoPE Rotates Q and K, Never V">
+      <p>Inside every self-attention layer, RoPE rotates the <span class="term" data-term="sym-q">query $q_m$</span> and the <span class="term" data-term="sym-k">key $k_n$</span>, but leaves the <strong>value vector $v_n$ completely unrotated</strong>. Why?</p>
+      <label class="mcq-option" data-explain="Correct. The dot product q_m^T k_n only determines the scalar attention weight alpha_{m,n} based on relative distance. If you rotated V by n*theta, the output content vector would end up spun to an arbitrary angle depending on where the word sat in the prompt.">Because $q_m^\top k_n$ already injects relative distance into the scalar attention weights; rotating $v_n$ by $n\theta$ would scramble the semantic direction of the output values depending on their absolute slot $n$.</label>
+      <label class="mcq-option" data-explain="Value vectors have the exact same head dimension d as queries and keys (an even number like 64 or 128).">Because value vectors have an odd number of dimensions and cannot be grouped into 2D pairs.</label>
+      <label class="mcq-option" data-explain="KV-caches store the already-rotated keys alongside the unrotated values; skipping rotation on V is for semantic invariance, not because of KV-cache limits.">Because the KV-cache only stores keys and discards values.</label>
+    </details>
+
+    <h2>3. Context Length Extension: What Breaks Past $L_{\text{train}}$ (and How YaRN / NTK Fix It)</h2>
+    <p>
+      Look at what happens when you take a model pre-trained with RoPE up to context length <span class="term" data-term="sym-ltrain">$L_{\text{train}} = 4{,}096$</span> and suddenly feed it a $16{,}384$-token book at inference time. At token $4{,}097$, perplexity explodes and the model outputs gibberish.
+    </p>
+    <p>
+      Why does RoPE break so sharply right past its training horizon if its dot product only depends on relative distance? Think back to the bank of clocks. The <em>fast</em> clocks (small $i$) complete hundreds of full $360^\circ$ rotations during a $4{,}096$-token training document, so the attention head has seen every possible angle on their dial. The <em>slowest</em> clocks (large $i$, where wavelength $2\pi/\theta_i$ is $20{,}000+$ tokens), however, have only ever swept across a small arc of the circle during training—say, from $0^\circ$ to $70^\circ$. When you push the token index $m$ to $16{,}384$, those slow dimension pairs rotate into angles ($70^\circ$ to $280^\circ$) that the attention weights have <strong>never seen a single time during training</strong> (<span class="term" data-term="ood-angles">out-of-distribution angles</span>).
+    </p>
+    <p>
+      How do you stretch a $4\text{K}$ model to $16\text{K}$ (a <span class="term" data-term="sym-scale">scale factor $s = L_{\text{target}} / L_{\text{train}} = 4$</span>) without retraining from scratch? There are three ways to rescale the clocks:
+    </p>
+    <p>
+      The simplest fix is <span class="term" data-term="pos-interp">Linear Position Interpolation (PI)</span>: divide every position index by $s$ ($m \leftarrow m / s$). Now position $16{,}384$ gets mapped to $16{,}384 / 4 = 4{,}096$, keeping every clock inside its trained arc. Here is the catch: dividing <em>all</em> clocks by $4$ also slows the fast local clocks down by $4\times$, squishing adjacent words ($m=1$ and $m=2$) into fractional angles ($0.25$ and $0.5$) and blurring local word order.
+    </p>
+    <p>
+      <span class="term" data-term="ntk-rope">NTK-Aware Scaling</span> (and <span class="term" data-term="yarn">YaRN</span>) fixes that flaw by recognizing that you only need to slow down the <em>slow</em> clocks! Fast dimensions whose wavelength is already much shorter than $L_{\text{train}}$ have seen the full $360^\circ$ circle anyway, so YaRN leaves those high-frequency pairs untouched (preserving sharp local token resolution) while scaling up the <span class="term" data-term="base-freq">base $\Theta$</span> or interpolating the low-frequency pairs so the slow clocks never leave their trained arc.
+    </p>
+
+    <details class="mcq-box" data-correct="B" data-topic="Check 4: Context Extension — Linear PI vs. YaRN / NTK">
+      <p>A model trained at <span class="term" data-term="sym-ltrain">$L_{\text{train}} = 4{,}000$</span> is extended to $L_{\text{target}} = 16{,}000$ (<span class="term" data-term="sym-scale">scale factor $s = 4$</span>). Under <span class="term" data-term="pos-interp">Linear Position Interpolation (PI)</span>, what effective position index $m' = m / s$ is fed into RoPE for token <span class="term" data-term="sym-m">$m = 8{,}000$</span>, and how does <span class="term" data-term="yarn">YaRN</span> improve on Linear PI?</p>
+      <label class="mcq-option" data-explain="8000 / 4 = 2000, not 32000 (which multiplies by 4 instead of dividing by s = 4).">$m' = 32{,}000$; YaRN speeds up all frequencies equally by $4\times$.</label>
+      <label class="mcq-option" data-explain="Correct. Linear PI maps m = 8000 to m' = 8000 / 4 = 2000 (inside the 4000 training window), but it also compresses local 1-token steps into 0.25-token steps across every frequency. YaRN leaves high-frequency (short-wavelength) pairs unscaled so local token resolution stays sharp while interpolating only the slow low-frequency pairs.">$m' = \frac{8{,}000}{4} = \mathbf{2{,}000}$; unlike Linear PI (which slows all clocks down by $4\times$ and blurs local neighbors), YaRN leaves fast high-frequency dimensions unscaled and only stretches the slow low-frequency dimensions.</label>
+      <label class="mcq-option" data-explain="Linear PI divides by s = 4, giving 2000, not 4000.">$m' = 4{,}000$; YaRN deletes the slowest $50\%$ of dimensions.</label>
+    </details>
+
+    <h2>4. Comparing Positional Encoding Schemes in Transformers</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Position Scheme</th>
+            <th>Where It Acts</th>
+            <th>Core Formula</th>
+            <th>Tradeoff / Failure Mode</th>
+            <th>Used In</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong><span class="term" data-term="abs-pe">Additive Absolute</span> (Sinusoidal / Learned)</strong></td>
+            <td>Added once to input embeddings at Layer 0</td>
+            <td>$h_m^{(0)} = x_m + p_m$</td>
+            <td>Pollutes token values $V$ with position signal; dot product mixes absolute indices $m, n$ instead of pure relative distance $m-n$</td>
+            <td>Original 2017 Transformer, BERT, GPT-2, GPT-3</td>
+          </tr>
+          <tr>
+            <td><strong>T5 Relative Bias / <span class="term" data-term="alibi">ALiBi</span></strong></td>
+            <td>Added to raw attention logits $QK^\top$ at every layer</td>
+            <td>$s_{m,n} = q_m^\top k_n - \lambda_h |m - n|$</td>
+            <td>Requires materializing or passing a $T \times T$ pairwise bias matrix into attention; monotonic distance penalty limits complex long-range retrieval</td>
+            <td>T5 (bucketed bias), BLOOM, MPT (ALiBi)</td>
+          </tr>
+          <tr>
+            <td><strong><span class="term" data-term="rope">Standard RoPE</span></strong></td>
+            <td>Rotates $Q$ and $K$ ($2\text{D}$ pairs) at every attention layer</td>
+            <td>$\tilde{q}_m^\top \tilde{k}_n = q^\top R\bigl((n-m)\boldsymbol{\theta}\bigr)k$</td>
+            <td>Slow frequency pairs hit unseen <span class="term" data-term="ood-angles">out-of-distribution angles</span> if $m > L_{\text{train}}$ without scaling</td>
+            <td>Llama 1/2, Mistral, PaLM, Qwen, Gemma</td>
+          </tr>
+          <tr>
+            <td><strong><span class="term" data-term="ntk-rope">RoPE + NTK / YaRN Scaling</span></strong></td>
+            <td>Rescales base $\Theta$ or slow frequencies $\theta_i$</td>
+            <td>Keep fast $\theta_i$; stretch slow $\theta_i$ by scale $s$</td>
+            <td>Extreme scale factors ($s > 32\times$) still benefit from a short fine-tuning pass plus temperature scaling</td>
+            <td>Llama-3 ($\Theta = 500\text{K}$), DeepSeek, Qwen-2.5, Long-Context Fine-Tunes</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="score-bar"></div>
+
+    <div class="interactive-card" id="spaced-widget"></div>
+  </main>
+
+  <script>
+    var GLOSSARY = {
+      'rope': {
+        title: 'Rotary Position Embedding (RoPE)',
+        body: 'Positional encoding (Su et al., 2021, RoFormer) that splits each query $q$ and key $k$ into 2D coordinate pairs and rotates them by angle $m\\theta_i$ at token index $m$, so the attention dot product $\\tilde{q}_m^\\top \\tilde{k}_n$ depends purely on relative distance $n - m$.'
+      },
+      'self-attention': {
+        title: 'Self-Attention',
+        body: '$\\text{Attn}(Q, K, V) = \\text{softmax}\\!\\left(\\frac{QK^\\top}{\\sqrt{d_k}}\\right)V$. Without position encoding, self-attention is permutation-equivariant (a bag-of-words operation).'
+      },
+      'abs-pe': {
+        title: 'Additive Absolute Position Embedding',
+        body: 'Adding a fixed sinusoidal or learned position vector $p_m$ directly onto the token embedding $x_m + p_m$ at the bottom of the network.'
+      },
+      'sym-q': {
+        title: 'Query Vector ($q_m \\in \\mathbb{R}^d$)',
+        body: 'Projected query vector at token position $m$. Rotated by angle $m\\theta_i$ on each 2D pair before computing $QK^\\top$.'
+      },
+      'sym-k': {
+        title: 'Key Vector ($k_n \\in \\mathbb{R}^d$)',
+        body: 'Projected key vector at token position $n$. Rotated by angle $n\\theta_i$ on each 2D pair before being stored in the <span class="term" data-term="kv-cache">KV-cache</span> and multiplied with queries.'
+      },
+      'sym-m': {
+        title: 'Query Token Position ($m$)',
+        body: 'Integer index ($0, 1, 2, \\dots$) of the query token in the sequence.'
+      },
+      'sym-n': {
+        title: 'Key Token Position ($n$)',
+        body: 'Integer index ($0, 1, 2, \\dots$) of the key token being attended to.'
+      },
+      'rel-offset': {
+        title: 'Relative Token Distance ($n - m$)',
+        body: 'How many slots apart two tokens sit. Because $R(m\\theta)^\\top R(n\\theta) = R((n-m)\\theta)$, shifting both tokens forward by $+k$ slots leaves $(n+k) - (m+k) = n - m$ unchanged.'
+      },
+      'sym-theta': {
+        title: 'Base Step Angle ($\\theta$)',
+        body: 'Rotation angle (in radians) applied per single token step in a 2D plane. At position $m$, the vector rotates by $m\\theta$.'
+      },
+      'rot-matrix': {
+        title: '2D Rotation Matrix $R(m\\theta)$',
+        body: 'Orthogonal $2 \\times 2$ matrix $\\begin{pmatrix}\\cos m\\theta & -\\sin m\\theta \\\\ \\sin m\\theta & \\cos m\\theta\\end{pmatrix}$ that rotates a 2D vector counterclockwise by $m\\theta$ without changing its Euclidean norm $\\|q\\|_2$.'
+      },
+      'flash-attn': {
+        title: 'FlashAttention Compatibility',
+        body: 'Because RoPE rotates $Q$ and $K$ element-wise <em>before</em> the matrix multiplication $QK^\\top$, the inner attention kernel needs zero custom $T \\times T$ pairwise bias tables.'
+      },
+      'kv-cache': {
+        title: 'Key-Value (KV) Cache',
+        body: 'During autoregressive generation, each key $k_n$ is rotated once at its position $n$ and cached. Future queries $q_m$ just dot-product against the cached rotated keys.'
+      },
+      'sym-d': {
+        title: 'Attention Head Dimension ($d$)',
+        body: 'Number of coordinates in a single attention head (typically $d = 64$ or $128$), always an even integer so it splits cleanly into $d/2$ 2D pairs.'
+      },
+      'dim-pairs': {
+        title: '2D Coordinate Pairs ($d/2$ planes)',
+        body: 'Slicing a $d$-dimensional vector into $d/2$ independent 2-element vectors $(x_{2i-1}, x_{2i})$, each rotated in its own 2D plane at frequency $\\theta_i$.'
+      },
+      'sym-thetai': {
+        title: 'Pair Frequency ($\\theta_i = \\Theta^{-2(i-1)/d}$)',
+        body: 'Angular speed (radians per token) of the $i$-th 2D coordinate pair ($i = 1, \\dots, d/2$). Ranges from $1\\text{ rad/token}$ at $i=1$ down to $\\approx 1/\\Theta\\text{ rad/token}$ at $i=d/2$.'
+      },
+      'base-freq': {
+        title: 'RoPE Base Wavelength Parameter ($\\Theta$)',
+        body: 'Controls how slowly the lowest-frequency clock spins ($\\theta_i = \\Theta^{-2(i-1)/d}$). Set to $10{,}000$ in the original RoFormer and Llama 1/2, and increased to $500{,}000$ in Llama-3 for long-context support.'
+      },
+      'rotate-half': {
+        title: '$\\text{rotate\\_half}(x)$ Trick',
+        body: 'Rearranging each 2D pair $(x_1, x_2) \\to (-x_2, x_1)$ so $2\\text{D}$ matrix rotation reduces to two fast element-wise vector products: $x \\odot \\cos(m\\theta) + \\text{rotate\\_half}(x) \\odot \\sin(m\\theta)$.'
+      },
+      'sym-ltrain': {
+        title: 'Pre-Training Context Length ($L_{\\text{train}}$)',
+        body: 'Maximum token sequence length seen during pre-training (e.g., $4{,}096$ or $8{,}192$ tokens).'
+      },
+      'ood-angles': {
+        title: 'Out-of-Distribution (OOD) Rotation Angles',
+        body: 'When sequence position $m$ exceeds $L_{\\text{train}}$, slow low-frequency pairs (whose wavelength $2\\pi/\\theta_i > L_{\\text{train}}$) rotate into angles on the unit circle that were never visited during training, causing attention logits to collapse.'
+      },
+      'sym-scale': {
+        title: 'Context Extension Scale Factor ($s = L_{\\text{target}} / L_{\\text{train}}$)',
+        body: 'Ratio between desired long-context window $L_{\\text{target}}$ and original training window $L_{\\text{train}}$ (e.g., $s = 16\\text{K} / 4\\text{K} = 4$).'
+      },
+      'pos-interp': {
+        title: 'Linear Position Interpolation (PI)',
+        body: 'Dividing every token index by scale factor $s$ ($m\' = m / s$) so all rotation angles stay inside $[0, L_{\\text{train}}\\theta_i]$. Simple, but crowds adjacent tokens together and blurs high-frequency local order.'
+      },
+      'ntk-rope': {
+        title: 'NTK-Aware RoPE Scaling',
+        body: 'Increasing the RoPE base parameter $\\Theta\' = \\Theta \\cdot s^{d/(d-2)}$ so low frequencies slow down much more than high frequencies, preserving local token resolution without losing long-range bounds.'
+      },
+      'yarn': {
+        title: 'YaRN (Yet another RoPE extensioN)',
+        body: 'Frequency-selective context extension (Peng et al., 2023) that leaves high-frequency dimensions completely unscaled, linearly interpolates only the slow low-frequency dimensions, and applies an attention temperature factor.'
+      },
+      'alibi': {
+        title: 'ALiBi (Attention with Linear Biases)',
+        body: 'Alternative relative position scheme that leaves $Q, K$ unrotated and subtracts a static linear distance penalty $-\\lambda_h |m - n|$ directly from the attention score matrix.'
+      }
+    };
+
+    var SPACED_CARDS = [
+      {
+        q: 'How does Rotary Position Embedding (RoPE) turn an absolute rotation on query $q_m$ (by $m\\theta$) and key $k_n$ (by $n\\theta$) into a purely relative position signal inside attention?',
+        a: 'Because 2D rotation matrices are orthogonal ($R(m\\theta)^\\top = R(-m\\theta)$), the attention dot product simplifies to $\\tilde{q}_m^\\top \\tilde{k}_n = q^\\top R(m\\theta)^\\top R(n\\theta) k = q^\\top R((n - m)\\theta) k$, which depends only on the relative token distance $n - m$.'
+      },
+      {
+        q: 'Why does RoPE only rotate Queries ($Q$) and Keys ($K$) at every attention layer while leaving Values ($V$) unrotated?',
+        a: 'Rotating $Q$ and $K$ already injects relative distance $n - m$ into the scalar attention weights. Rotating $V$ by $n\\theta$ would spin the semantic direction of the output value vectors to an arbitrary angle depending on their absolute slot $n$.'
+      },
+      {
+        q: 'How does RoPE extend 2D rotation to a $d$-dimensional attention head (e.g., $d = 128$), and why does it use a geometric schedule of frequencies $\\theta_i = \\Theta^{-2(i-1)/d}$?',
+        a: 'It slices the $d$-dimensional vector into $d/2$ independent 2D pairs and rotates each pair at speed $\\theta_i$. Fast pairs ($i=1, \\theta_1 = 1\\text{ rad/token}$) distinguish adjacent local tokens, while slow pairs ($i=d/2, \\theta_{d/2} \\approx 1/\\Theta$) prevent periodic aliasing and track long-range paragraph distance.'
+      },
+      {
+        q: 'Why does a RoPE-trained LLM break immediately when tested past its training context length $L_{\\text{train}}$, even though RoPE encodes relative distance?',
+        a: 'While fast high-frequency dimension pairs complete many full $360^\\circ$ revolutions during training, the slowest low-frequency pairs (wavelength $> L_{\\text{train}}$) only sweep a partial arc during training. Past $L_{\\text{train}}$, those slow pairs rotate into unseen out-of-distribution angles.'
+      },
+      {
+        q: 'When extending RoPE context length by a scale factor $s = L_{\\text{target}} / L_{\\text{train}}$, how do NTK-Aware Scaling and YaRN improve upon naive Linear Position Interpolation ($m \\leftarrow m / s$)?',
+        a: 'Linear Position Interpolation divides all frequencies by $s$, which crowds adjacent tokens into fractional angles and blurs local word order. NTK / YaRN leave fast high-frequency dimensions unscaled (since they already saw the full $360^\\circ$ circle) and only slow down the low-frequency dimensions.'
+      }
+    ];
+  </script>
+</body>
+</html>
