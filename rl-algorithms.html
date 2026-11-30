@@ -41,6 +41,53 @@
       Here is the catch: if an easy math prompt has three candidate answers that score $+90$, $+95$, and $+100$ points, multiplying $\nabla_\theta \ln \pi_\theta$ by the <em>raw</em> reward pushes up the probability of all three answers—including the worst $+90$ one! In <span class="term" data-term="actor-critic">Actor-Critic</span> RL, a <span class="term" data-term="critic">Critic</span> network predicts the expected baseline score $V(s_t) = 95$, and the <span class="term" data-term="actor">Actor</span> updates using the centered <span class="term" data-term="advantage">Advantage $A_t = R - V(s_t)$</span>: now $+100$ gets a positive push ($A = +5$), while $+90$ gets pushed <em>down</em> ($A = -5$).
     </p>
 
+    <div class="figure-box">
+      <svg viewBox="0 0 600 220" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Comparison of Raw Reward pushing all three answers up versus Centered Advantage pushing +100 up and +90 down">
+        <!-- LEFT PANEL: Raw Reward -->
+        <text x="148" y="22" font-family="sans-serif" font-size="12.5" font-weight="bold" text-anchor="middle" fill="#000">Raw Reward R (No Baseline)</text>
+        <line x1="58" y1="38" x2="58" y2="174" stroke="#000" stroke-width="1.6"/>
+        <text x="58" y="188" font-family="monospace" font-size="10.5" text-anchor="middle" fill="#000">0</text>
+
+        <g font-family="monospace" font-size="11" fill="#000">
+          <text x="52" y="67" text-anchor="end">Ans C</text>
+          <rect x="58" y="50" width="166" height="24" fill="#000"/>
+          <text x="230" y="67" font-weight="bold">+100 &uarr;</text>
+
+          <text x="52" y="107" text-anchor="end">Ans B</text>
+          <rect x="58" y="90" width="157" height="24" fill="#777"/>
+          <text x="221" y="107">+95 &uarr;</text>
+
+          <text x="52" y="147" text-anchor="end">Ans A</text>
+          <rect x="58" y="130" width="148" height="24" fill="#d8d8d8" stroke="#000" stroke-width="1.4"/>
+          <text x="212" y="147">+90 &uarr;</text>
+        </g>
+        <text x="148" y="208" font-family="sans-serif" font-size="11" text-anchor="middle" fill="#000">Worst answer (+90) still gets pushed UP</text>
+
+        <line x1="296" y1="14" x2="296" y2="210" stroke="#000" stroke-width="1" stroke-dasharray="3,3"/>
+
+        <!-- RIGHT PANEL: Advantage -->
+        <text x="448" y="22" font-family="sans-serif" font-size="12.5" font-weight="bold" text-anchor="middle" fill="#000">Advantage A = R &minus; V(s)  (V = 95)</text>
+        <line x1="448" y1="38" x2="448" y2="174" stroke="#000" stroke-width="1.6" stroke-dasharray="4,2"/>
+        <text x="448" y="188" font-family="monospace" font-size="10.5" text-anchor="middle" fill="#000">0 (baseline)</text>
+
+        <g font-family="monospace" font-size="11" fill="#000">
+          <text x="316" y="67">Ans C</text>
+          <rect x="448" y="50" width="80" height="24" fill="#000"/>
+          <text x="534" y="67" font-weight="bold">+5 &uarr;</text>
+
+          <text x="316" y="107">Ans B</text>
+          <circle cx="448" cy="102" r="4.5" fill="#000"/>
+          <text x="459" y="107">0 (neutral)</text>
+
+          <text x="316" y="147">Ans A</text>
+          <rect x="368" y="130" width="80" height="24" fill="#fff" stroke="#000" stroke-width="2" stroke-dasharray="4,2"/>
+          <text x="362" y="147" text-anchor="end" font-weight="bold">&darr; &minus;5</text>
+        </g>
+        <text x="448" y="208" font-family="sans-serif" font-size="11" font-weight="bold" text-anchor="middle" fill="#000">+100 pushed UP, +90 pushed DOWN</text>
+      </svg>
+      <div class="figure-caption">Subtracting the Critic's baseline $V(s) = 95$ centers the learning signal so below-average answers lose probability instead of gaining it.</div>
+    </div>
+
     <details class="mcq-box" data-correct="B" data-topic="Check 1: Bellman Optimality Math for Q*">
       <p>From Room 1, pressing the Blue Button pays immediate reward $R = 4$ and opens Room 2. Inside Room 2, Lever A has optimal value <span class="term" data-term="q-star">$Q^*(\text{Room 2}, \text{A}) = 6$</span> and Lever B has <span class="term" data-term="q-star">$Q^*(\text{Room 2}, \text{B}) = 10$</span>. With discount $\gamma = 0.5$, what is $Q^*(\text{Room 1}, \text{Blue})$?</p>
       <label class="mcq-option" data-explain="Q* takes the max over future actions (10), not the average of 6 and 10 (8).">$4 + 0.5(8) = 8$.</label>
@@ -55,12 +102,124 @@
     <p>
       <strong><span class="term" data-term="ppo">PPO (Proximal Policy Optimization)</span></strong> prevents policy collapse by tracking the <span class="term" data-term="prob-ratio">probability ratio</span> $r_t(\theta) = \frac{\pi_\theta(a_t \mid s_t)}{\pi_{\text{old}}(a_t \mid s_t)}$ between the new policy and the policy that collected the rollout. Whenever a positive-advantage move ($A_t &gt; 0$) tries to grow past $1 + \epsilon$ (typically $1.20$ for <span class="term" data-term="clip-eps">$\epsilon = 0.20$</span>), or a negative-advantage move ($A_t &lt; 0$) tries to shrink below $1 - \epsilon = 0.80$, PPO's clipped objective flattens the gradient to zero—acting as a hard per-step speed limit.
     </p>
+
+    <div class="figure-box">
+      <svg viewBox="0 0 600 226" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="PPO clipped objective curves for positive advantage and negative advantage showing the flat zero-gradient region outside 0.80 to 1.20">
+        <!-- LEFT PLOT: A_t > 0 -->
+        <text x="158" y="20" font-family="sans-serif" font-size="12.5" font-weight="bold" text-anchor="middle" fill="#000">PPO Clip: Good Action (A_t &gt; 0)</text>
+        <rect x="96" y="38" width="88" height="128" fill="#efefef"/>
+        <line x1="184" y1="38" x2="184" y2="166" stroke="#000" stroke-width="1.2" stroke-dasharray="3,3"/>
+        <line x1="48" y1="38" x2="48" y2="166" stroke="#000" stroke-width="1.5"/>
+        <line x1="48" y1="166" x2="274" y2="166" stroke="#000" stroke-width="1.5"/>
+        <text x="34" y="46" font-family="monospace" font-size="10.5" fill="#000">L</text>
+
+        <!-- Unclipped vs Clipped (A > 0) -->
+        <line x1="56" y1="160" x2="250" y2="54" stroke="#888" stroke-width="1.4" stroke-dasharray="4,3"/>
+        <path d="M 56 160 L 184 90 L 268 90" fill="none" stroke="#000" stroke-width="3"/>
+        <circle cx="250" cy="90" r="4.5" fill="#000"/>
+        <text x="234" y="76" font-family="monospace" font-size="10" font-weight="bold" text-anchor="middle" fill="#000">r_t=1.50 (grad=0)</text>
+
+        <g font-family="monospace" font-size="10" text-anchor="middle" fill="#000">
+          <text x="96" y="180">0.8</text>
+          <text x="140" y="180">1.0</text>
+          <text x="184" y="180" font-weight="bold">1.2</text>
+          <text x="250" y="180">1.5</text>
+          <text x="274" y="180">r_t</text>
+        </g>
+        <text x="158" y="206" font-family="sans-serif" font-size="11" text-anchor="middle" fill="#000">Flattens past 1 + &epsilon; = 1.20 (no more push up)</text>
+
+        <line x1="298" y1="12" x2="298" y2="214" stroke="#000" stroke-width="1" stroke-dasharray="3,3"/>
+
+        <!-- RIGHT PLOT: A_t < 0 -->
+        <text x="454" y="20" font-family="sans-serif" font-size="12.5" font-weight="bold" text-anchor="middle" fill="#000">PPO Clip: Bad Action (A_t &lt; 0)</text>
+        <rect x="396" y="38" width="88" height="128" fill="#efefef"/>
+        <line x1="396" y1="38" x2="396" y2="166" stroke="#000" stroke-width="1.2" stroke-dasharray="3,3"/>
+        <line x1="348" y1="38" x2="348" y2="166" stroke="#000" stroke-width="1.5"/>
+        <line x1="348" y1="166" x2="574" y2="166" stroke="#000" stroke-width="1.5"/>
+        <text x="334" y="46" font-family="monospace" font-size="10.5" fill="#000">L</text>
+
+        <!-- Unclipped vs Clipped (A < 0) -->
+        <line x1="358" y1="54" x2="546" y2="160" stroke="#888" stroke-width="1.4" stroke-dasharray="4,3"/>
+        <path d="M 352 75 L 396 75 L 546 160" fill="none" stroke="#000" stroke-width="3"/>
+        <text x="374" y="66" font-family="monospace" font-size="10" font-weight="bold" text-anchor="middle" fill="#000">grad=0</text>
+        <text x="526" y="134" font-family="sans-serif" font-size="10" text-anchor="middle" fill="#000">Still penalized</text>
+
+        <g font-family="monospace" font-size="10" text-anchor="middle" fill="#000">
+          <text x="396" y="180" font-weight="bold">0.8</text>
+          <text x="440" y="180">1.0</text>
+          <text x="484" y="180">1.2</text>
+          <text x="574" y="180">r_t</text>
+        </g>
+        <text x="454" y="206" font-family="sans-serif" font-size="11" text-anchor="middle" fill="#000">Flattens below 1 &minus; &epsilon; = 0.80 (no more push down)</text>
+      </svg>
+      <div class="figure-caption">PPO's clipped objective (solid line) vs. unclipped surrogate (dashed). The shaded band $[0.80, 1.20]$ is the per-batch trust region; outside the safe edge, the slope drops to zero.</div>
+    </div>
+
     <p>
       While PPO works well, running it on a 70B LLM requires holding a separate 70B <span class="term" data-term="critic">Critic</span> network $V_\phi(s)$ (plus its AdamW optimizer states) in VRAM just to compute the baseline in $A_t = R - V_\phi(s)$. <strong><span class="term" data-term="grpo">GRPO (Group Relative Policy Optimization)</span></strong> deletes the Critic network entirely: for each prompt $x$, it samples a group of <span class="term" data-term="group-size">$G$</span> candidate responses ($y_1, \dots, y_G$), scores them with a verifier ($R_1, \dots, R_G$), and normalizes each response's reward against the group's own mean <span class="term" data-term="group-mean">$\mu$</span> and standard deviation <span class="term" data-term="group-std">$\sigma$</span>:
     </p>
 
     <div class="math-block">
       $$r_t(\theta) = \frac{\pi_\theta(a_t \mid s_t)}{\pi_{\text{old}}(a_t \mid s_t)}, \qquad A_i^{\text{GRPO}} = \frac{R_i - \mu}{\sigma}, \quad \text{where } \mu = \frac{1}{G}\sum_{j=1}^G R_j$$
+    </div>
+
+    <div class="figure-box">
+      <svg viewBox="0 0 600 182" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="GRPO diagram showing 3 sampled rollouts scored 1, 4, 10 normalized by group mean 5 and spread 3 without a Critic network">
+        <defs>
+          <marker id="rl-arr3" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#000"/>
+          </marker>
+        </defs>
+
+        <g font-family="sans-serif" text-anchor="middle" fill="#000">
+          <!-- Prompt / Policy -->
+          <rect x="14" y="66" width="96" height="50" fill="#e8e8e8" stroke="#000" stroke-width="2"/>
+          <text x="62" y="87" font-size="11.5" font-weight="bold">Prompt x</text>
+          <text x="62" y="104" font-family="monospace" font-size="10.5">Sample G=3</text>
+
+          <!-- Branch arrows to rollouts -->
+          <path d="M 110 80 L 146 37" fill="none" stroke="#000" stroke-width="1.5" marker-end="url(#rl-arr3)"/>
+          <path d="M 110 91 L 146 91" fill="none" stroke="#000" stroke-width="1.5" marker-end="url(#rl-arr3)"/>
+          <path d="M 110 102 L 146 145" fill="none" stroke="#000" stroke-width="1.5" marker-end="url(#rl-arr3)"/>
+
+          <!-- Rollout scores -->
+          <rect x="150" y="18" width="128" height="38" fill="#fff" stroke="#000" stroke-width="1.5"/>
+          <text x="214" y="41" font-family="monospace" font-size="11.5">Resp 1: R_1 = 1</text>
+
+          <rect x="150" y="72" width="128" height="38" fill="#fff" stroke="#000" stroke-width="1.5"/>
+          <text x="214" y="95" font-family="monospace" font-size="11.5">Resp 2: R_2 = 4</text>
+
+          <rect x="150" y="126" width="128" height="38" fill="#fff" stroke="#000" stroke-width="1.5"/>
+          <text x="214" y="149" font-family="monospace" font-size="11.5">Resp 3: R_3 = 10</text>
+
+          <!-- Arrows to Group Baseline -->
+          <path d="M 278 37 L 314 75" fill="none" stroke="#000" stroke-width="1.5" marker-end="url(#rl-arr3)"/>
+          <path d="M 278 91 L 314 91" fill="none" stroke="#000" stroke-width="1.5" marker-end="url(#rl-arr3)"/>
+          <path d="M 278 145 L 314 107" fill="none" stroke="#000" stroke-width="1.5" marker-end="url(#rl-arr3)"/>
+
+          <!-- Group Baseline Box -->
+          <rect x="318" y="54" width="112" height="74" fill="#f5f5f5" stroke="#000" stroke-width="2" stroke-dasharray="4,2"/>
+          <text x="374" y="75" font-size="11.5" font-weight="bold">No Critic!</text>
+          <text x="374" y="95" font-family="monospace" font-size="11">Mean &mu; = 5</text>
+          <text x="374" y="113" font-family="monospace" font-size="11">Std  &sigma; = 3</text>
+
+          <!-- Arrows to Advantages -->
+          <path d="M 430 75 L 464 37" fill="none" stroke="#000" stroke-width="1.5" marker-end="url(#rl-arr3)"/>
+          <path d="M 430 91 L 464 91" fill="none" stroke="#000" stroke-width="1.5" marker-end="url(#rl-arr3)"/>
+          <path d="M 430 107 L 464 145" fill="none" stroke="#000" stroke-width="1.5" marker-end="url(#rl-arr3)"/>
+
+          <!-- Advantages -->
+          <rect x="468" y="18" width="118" height="38" fill="#fff" stroke="#000" stroke-width="1.5" stroke-dasharray="4,2"/>
+          <text x="527" y="41" font-family="monospace" font-size="11.5">A_1 = &minus;4/3 &darr;</text>
+
+          <rect x="468" y="72" width="118" height="38" fill="#fff" stroke="#000" stroke-width="1.5"/>
+          <text x="527" y="95" font-family="monospace" font-size="11.5">A_2 = &minus;1/3 &darr;</text>
+
+          <rect x="468" y="126" width="118" height="38" fill="#000" stroke="#000" stroke-width="1.5"/>
+          <text x="527" y="149" font-family="monospace" font-size="11.5" font-weight="bold" fill="#fff">A_3 = +5/3 &uarr;</text>
+        </g>
+      </svg>
+      <div class="figure-caption">GRPO drops the 70B Critic network by scoring a group of $G$ rollouts against their own average $\mu = 5$.</div>
     </div>
 
     <div class="worked">

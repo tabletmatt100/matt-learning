@@ -37,6 +37,79 @@
       $$G_t = R_{t+1} + \gamma R_{t+2} + \gamma^2 R_{t+3} + \dots = R_{t+1} + \gamma G_{t+1}$$
     </div>
 
+    <div class="figure-box">
+      <svg viewBox="0 0 600 286" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Agent-Environment feedback loop and the 3-tile Warehouse Hallway showing immediate reward vs. discounted return">
+        <defs>
+          <marker id="rl-arr1" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#000"/>
+          </marker>
+        </defs>
+
+        <!-- TOP: Agent-Environment Loop -->
+        <text x="14" y="20" font-family="sans-serif" font-size="13" font-weight="bold" fill="#000">1. The RL Feedback Loop (Trial &amp; Error, No Answer Key)</text>
+        <g font-family="sans-serif" text-anchor="middle" fill="#000">
+          <rect x="46" y="34" width="148" height="48" fill="#e8e8e8" stroke="#000" stroke-width="2"/>
+          <text x="120" y="54" font-size="12" font-weight="bold">Agent (Policy &pi;)</text>
+          <text x="120" y="71" font-size="10.5">Chooses action A_t</text>
+
+          <rect x="406" y="34" width="148" height="48" fill="#fff" stroke="#000" stroke-width="2"/>
+          <text x="480" y="54" font-size="12" font-weight="bold">Environment</text>
+          <text x="480" y="71" font-size="10.5">World / Simulator</text>
+
+          <path d="M 194 47 L 402 47" fill="none" stroke="#000" stroke-width="1.8" marker-end="url(#rl-arr1)"/>
+          <text x="300" y="41" font-family="monospace" font-size="11.5" font-weight="bold">Action A_t</text>
+
+          <path d="M 406 71 L 198 71" fill="none" stroke="#000" stroke-width="1.8" marker-end="url(#rl-arr1)"/>
+          <text x="300" y="88" font-family="monospace" font-size="11">Next State S_{t+1} &amp; Reward R_{t+1}</text>
+        </g>
+
+        <line x1="14" y1="104" x2="586" y2="104" stroke="#000" stroke-width="1" stroke-dasharray="3,3"/>
+
+        <!-- BOTTOM: Warehouse Hallway -->
+        <text x="14" y="124" font-family="sans-serif" font-size="13" font-weight="bold" fill="#000">2. Warehouse Hallway: Immediate Bribe vs. Delayed Jackpot (&gamma; = 0.5)</text>
+        <g font-family="sans-serif" text-anchor="middle" fill="#000">
+          <rect x="14" y="144" width="114" height="54" fill="#fff" stroke="#000" stroke-width="1.5"/>
+          <text x="71" y="166" font-size="12" font-weight="bold">Closet</text>
+          <text x="71" y="184" font-size="10.5">Ends run</text>
+
+          <rect x="196" y="144" width="112" height="54" fill="#e8e8e8" stroke="#000" stroke-width="2.2"/>
+          <text x="252" y="166" font-size="12" font-weight="bold">Tile 1 (S_0)</text>
+          <text x="252" y="184" font-size="10.5">Robot starts</text>
+
+          <rect x="358" y="144" width="88" height="54" fill="#fff" stroke="#000" stroke-width="1.5"/>
+          <text x="402" y="166" font-size="12" font-weight="bold">Tile 2 (S_1)</text>
+          <text x="402" y="184" font-size="10.5">Hallway</text>
+
+          <rect x="496" y="144" width="90" height="54" fill="#000" stroke="#000" stroke-width="1.5"/>
+          <text x="541" y="166" font-size="12" font-weight="bold" fill="#fff">Tile 3</text>
+          <text x="541" y="184" font-size="10.5" fill="#fff">Supercharger</text>
+
+          <!-- Arrows -->
+          <path d="M 196 171 L 132 171" fill="none" stroke="#000" stroke-width="1.8" marker-end="url(#rl-arr1)"/>
+          <text x="164" y="162" font-size="10.5">Left</text>
+          <text x="164" y="188" font-family="monospace" font-size="11" font-weight="bold">R_1=+30</text>
+
+          <path d="M 308 171 L 354 171" fill="none" stroke="#000" stroke-width="1.8" marker-end="url(#rl-arr1)"/>
+          <text x="331" y="162" font-size="10.5">Right</text>
+          <text x="331" y="188" font-family="monospace" font-size="11">R_1=0</text>
+
+          <path d="M 446 171 L 492 171" fill="none" stroke="#000" stroke-width="1.8" marker-end="url(#rl-arr1)"/>
+          <text x="469" y="162" font-size="10.5">Right</text>
+          <text x="469" y="188" font-family="monospace" font-size="11" font-weight="bold">R_2=+80</text>
+
+          <!-- Discounted Return Comparison -->
+          <rect x="14" y="216" width="198" height="52" fill="#f5f5f5" stroke="#000" stroke-width="1.2"/>
+          <text x="113" y="236" font-size="11" font-weight="bold">Left Path (Immediate)</text>
+          <text x="113" y="255" font-family="monospace" font-size="11.5">G_0 = +30</text>
+
+          <rect x="230" y="216" width="356" height="52" fill="#f5f5f5" stroke="#000" stroke-width="2"/>
+          <text x="408" y="236" font-size="11" font-weight="bold">Right Path (1 Step Delay, &gamma; = 0.5)</text>
+          <text x="408" y="255" font-family="monospace" font-size="11.5" font-weight="bold">G_0 = 0 + 0.5(+80) = +40  (wins)</text>
+        </g>
+      </svg>
+      <div class="figure-caption">An agent only receives delayed scalar rewards from the environment. Discounted return $G_0$ looks past $R_1 = 0$ on Tile 2 to see the $+80$ supercharger one step ahead.</div>
+    </div>
+
     <div class="worked">
       <p><strong>Worked Example (Working backward to compute $G_t$ with $\gamma = 0.5$):</strong></p>
       <p>
@@ -64,6 +137,79 @@
 
     <div class="math-block">
       $$\delta_t = \underbrace{R_{t+1} + \gamma V(S_{t+1})}_{\text{TD Target}} - V(S_t), \qquad V(S_t) \leftarrow V(S_t) + \alpha\,\delta_t$$
+    </div>
+
+    <div class="figure-box">
+      <svg viewBox="0 0 600 264" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Comparison of Monte Carlo full-episode backup versus 1-step Temporal-Difference bootstrapping">
+        <defs>
+          <marker id="rl-arr2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#000"/>
+          </marker>
+        </defs>
+
+        <!-- TOP: Monte Carlo -->
+        <text x="14" y="20" font-family="sans-serif" font-size="12.5" font-weight="bold" fill="#000">1. Monte Carlo (MC): Must Wait Until Episode Ends</text>
+        <g font-family="monospace" font-size="11.5" text-anchor="middle" fill="#000">
+          <circle cx="52" cy="52" r="18" fill="#e8e8e8" stroke="#000" stroke-width="2"/>
+          <text x="52" y="56" font-weight="bold">S_0</text>
+
+          <path d="M 70 52 L 136 52" fill="none" stroke="#000" stroke-width="1.6" marker-end="url(#rl-arr2)"/>
+          <text x="103" y="44" font-size="10.5">R_1</text>
+
+          <circle cx="158" cy="52" r="18" fill="#fff" stroke="#000" stroke-width="1.5"/>
+          <text x="158" y="56">S_1</text>
+
+          <path d="M 176 52 L 242 52" fill="none" stroke="#000" stroke-width="1.6" marker-end="url(#rl-arr2)"/>
+          <text x="209" y="44" font-size="10.5">R_2</text>
+
+          <circle cx="264" cy="52" r="18" fill="#fff" stroke="#000" stroke-width="1.5"/>
+          <text x="264" y="56">S_2</text>
+
+          <path d="M 282 52 L 336 52" fill="none" stroke="#000" stroke-width="1.5" stroke-dasharray="3,3"/>
+          <text x="364" y="56" font-size="14">...</text>
+          <path d="M 392 52 L 444 52" fill="none" stroke="#000" stroke-width="1.6" marker-end="url(#rl-arr2)"/>
+          <text x="418" y="44" font-size="10.5">R_T</text>
+
+          <circle cx="466" cy="52" r="18" fill="#000" stroke="#000" stroke-width="1.5"/>
+          <text x="466" y="56" fill="#fff" font-weight="bold">End</text>
+
+          <!-- Full-episode backward update arrow -->
+          <path d="M 466 72 L 466 90 L 52 90 L 52 74" fill="none" stroke="#000" stroke-width="1.6" stroke-dasharray="4,3" marker-end="url(#rl-arr2)"/>
+          <rect x="136" y="80" width="248" height="18" fill="#fff"/>
+          <text x="260" y="93" font-family="sans-serif" font-size="11">Compute full return G_0 only at the end</text>
+        </g>
+
+        <line x1="14" y1="112" x2="586" y2="112" stroke="#000" stroke-width="1" stroke-dasharray="3,3"/>
+
+        <!-- BOTTOM: TD(0) 1-Step Bootstrap -->
+        <text x="14" y="132" font-family="sans-serif" font-size="12.5" font-weight="bold" fill="#000">2. Temporal-Difference (TD): Update After 1 Step Using Neighbor's Score</text>
+        <g font-family="sans-serif" text-anchor="middle" fill="#000">
+          <rect x="16" y="148" width="142" height="62" fill="#e8e8e8" stroke="#000" stroke-width="2"/>
+          <text x="87" y="168" font-size="12" font-weight="bold">Tile 1 (S_1)</text>
+          <text x="87" y="185" font-family="monospace" font-size="11">Old V = 6</text>
+          <text x="87" y="201" font-family="monospace" font-size="11" font-weight="bold">New V = 10</text>
+
+          <path d="M 158 179 L 240 179" fill="none" stroke="#000" stroke-width="1.8" marker-end="url(#rl-arr2)"/>
+          <text x="199" y="170" font-family="monospace" font-size="11" font-weight="bold">R_2 = +4</text>
+          <text x="199" y="195" font-family="monospace" font-size="10.5">&gamma; = 0.5</text>
+
+          <rect x="244" y="148" width="122" height="62" fill="#fff" stroke="#000" stroke-width="2"/>
+          <text x="305" y="170" font-size="12" font-weight="bold">Tile 2 (S_2)</text>
+          <text x="305" y="192" font-family="monospace" font-size="11.5" font-weight="bold">V(S_2) = 20</text>
+
+          <path d="M 366 179 L 396 179" fill="none" stroke="#000" stroke-width="1.6" marker-end="url(#rl-arr2)"/>
+
+          <rect x="400" y="144" width="186" height="72" fill="#f5f5f5" stroke="#000" stroke-width="1.5"/>
+          <text x="493" y="164" font-family="monospace" font-size="10.5">Target = 4 + 0.5(20) = 14</text>
+          <text x="493" y="184" font-family="monospace" font-size="10.5" font-weight="bold">Surprise &delta;_1 = 14 &minus; 6 = +8</text>
+          <text x="493" y="204" font-family="monospace" font-size="10.5" font-weight="bold">V_new = 6 + 0.5(+8) = 10</text>
+
+          <!-- 1-step bootstrap feedback arc -->
+          <path d="M 305 210 Q 196 244 87 214" fill="none" stroke="#000" stroke-width="1.6" stroke-dasharray="4,2" marker-end="url(#rl-arr2)"/>
+          <text x="196" y="250" font-size="11" font-weight="bold">1-step bootstrap (no waiting for episode end)</text>
+        </g>
+      </svg>
+      <div class="figure-caption">Monte Carlo waits for the entire episode to finish. TD learning updates $V(S_1)$ after a single step by peeking at $V(S_2)$.</div>
     </div>
 
     <div class="worked">
