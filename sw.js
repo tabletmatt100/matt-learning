@@ -4,7 +4,7 @@
    plus dynamically discovers any new articles listed in index.html.
    ========================================================================== */
 
-var CACHE_NAME = 'matt-learning-v54';
+var CACHE_NAME = 'matt-learning-v55';
 
 var CORE_ASSETS = [
   './',
@@ -33,6 +33,7 @@ var CORE_ASSETS = [
   './llm-architecture.html',
   './lora.html',
   './metrics-refresher.html',
+  './pearsons-r.html',
   './reinforcement-learning.html',
   './rl-algorithms.html',
   './rope.html',

@@ -1,0 +1,528 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pearson's Correlation Coefficient (r): From Signed Rectangles to the Cosine of an Angle</title>
+
+  <link rel="stylesheet" href="katex/katex.min.css" onerror="this.onerror=null;this.href='https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css';">
+  <script defer src="katex/katex.min.js" onerror="this.onerror=null;this.src='https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js';"></script>
+  <script defer src="katex/contrib/auto-render.min.js" onerror="this.onerror=null;this.src='https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js';"></script>
+  <link rel="stylesheet" href="common.css">
+  <script src="common.js"></script>
+  <style>
+    .r-widget { padding: 0.75rem; }
+    .r-top { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.5rem; }
+    .r-readout { font-size: 1.25rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .r-sub { font-size: 0.85rem; color: #555; }
+    .r-btn-row { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0.45rem 0; }
+    .r-btn { background: #f4f4f4; color: #111; border: 1px solid #ccc; padding: 0.3rem 0.6rem; font-size: 0.82rem; border-radius: 3px; cursor: pointer; }
+    .r-btn.active { background: #111; color: #fff; border-color: #111; }
+    .r-svg-wrap { border: 1px solid #d4d4d4; background: #fff; touch-action: manipulation; }
+    .r-svg-wrap svg { display: block; width: 100%; height: auto; cursor: crosshair; }
+    .r-caption { margin-top: 0.5rem; padding: 0.5rem 0.65rem; background: #f4f4f4; font-size: 0.85rem; line-height: 1.45; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Pearson's Correlation Coefficient ($r$): From Signed Rectangles to the Cosine of an Angle</h1>
+
+    <p>
+      Suppose you record two measurements for a group of people, like hours studied and exam score, or height and weight, and plot them as a cloud of dots. Your eyes can tell almost immediately whether the cloud tilts upward, tilts downward, or scatters with no pattern at all. The question is how to turn that visual impression into a single honest number.
+    </p>
+    <p>
+      The obvious first guess is to fit a straight line and report its slope. That fails right away because slope depends on your units. Measure height in inches instead of feet and the slope shrinks by a factor of $12$, even though the underlying relationship between height and weight never changed. A flat-looking slope of $0.01$ in one unit system can represent a rock-solid linear trend, while a steep slope of $50$ in another can be pure noise.
+    </p>
+    <p>
+      In 1895, Karl Pearson solved this with a number called <span class="term" data-term="pearsons-r">Pearson's $r$</span> that always lives between $-1$ and $+1$ regardless of units. Textbooks usually drop the finished fraction on the page and ask you to plug numbers in, which hides why it works. Instead, we can build the formula from scratch in three simple moves: slide the cloud to the origin, add up signed rectangle areas, and divide out the scale. At the end, the entire calculation collapses into one clean geometric fact: Pearson's $r$ is literally the <span class="term" data-term="cosine-angle">cosine of the angle</span> between two vectors.
+    </p>
+
+    <h2>1. Slide to the Center and Add Up Signed Rectangles</h2>
+    <p>
+      Start with $n$ pairs of measurements $(x_1, y_1), \dots, (x_n, y_n)$. The cloud might sit anywhere on the plane, maybe around $x = 70$ inches and $y = 160$ pounds. Where the cloud sits has nothing to do with how tightly $x$ and $y$ move together, so our first move is to subtract the sample averages <span class="term" data-term="sym-mean">$\bar{x}$ and $\bar{y}$</span> from every point. That produces the <span class="term" data-term="centered-dev">centered deviations</span>:
+    </p>
+
+    <div class="math-block">
+      $$\tilde{x}_i = x_i - \bar{x}, \qquad \tilde{y}_i = y_i - \bar{y}$$
+    </div>
+
+    <p>
+      Now the cloud's center of mass sits right at $(0, 0)$, and the two mean lines slice the data into four quadrants. For any point $(\tilde{x}_i, \tilde{y}_i)$, multiply its two centered coordinates together: $\tilde{x}_i \tilde{y}_i$. Geometrically, that product is the <span class="term" data-term="signed-rect">signed area of the rectangle</span> drawn from the origin $(0,0)$ out to the dot.
+    </p>
+    <p>
+      Notice what the sign does. If a point sits in the top-right quadrant (both $x$ and $y$ above average) or the bottom-left quadrant (both below average), its two signs match, so $\tilde{x}_i \tilde{y}_i$ is <strong>positive</strong>. If a point sits in the top-left or bottom-right quadrant (one above average while the other is below), its signs disagree, so $\tilde{x}_i \tilde{y}_i$ is <strong>negative</strong>.
+    </p>
+
+    <div class="figure-box">
+      <svg viewBox="0 0 600 230" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Scatter plot centered at the mean showing positive shaded rectangles in quadrants 1 and 3 and negative hatched rectangles in quadrants 2 and 4">
+        <defs>
+          <pattern id="negHatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+            <line x1="0" y1="0" x2="0" y2="6" stroke="#555" stroke-width="1.2"/>
+          </pattern>
+        </defs>
+        <!-- Left panel: Positive cloud -->
+        <text x="150" y="18" font-family="sans-serif" font-size="12" font-weight="bold" text-anchor="middle">1. Upward Cloud: Positive Areas Win</text>
+        <rect x="30" y="28" width="240" height="170" fill="#fff" stroke="#d4d4d4" stroke-width="1"/>
+        <!-- Mean crosshairs -->
+        <line x1="150" y1="28" x2="150" y2="198" stroke="#666" stroke-width="1" stroke-dasharray="4,3"/>
+        <line x1="30" y1="113" x2="270" y2="113" stroke="#666" stroke-width="1" stroke-dasharray="4,3"/>
+        <text x="154" y="40" font-family="monospace" font-size="10" fill="#555">x&#772;</text>
+        <text x="255" y="109" font-family="monospace" font-size="10" fill="#555">y&#772;</text>
+        <!-- Positive rectangles (Q1 and Q3) -->
+        <rect x="150" y="48" width="88" height="65" fill="#e2e2e2" stroke="#111" stroke-width="1"/>
+        <rect x="150" y="76" width="44" height="37" fill="#d4d4d4" fill-opacity="0.7" stroke="#111" stroke-width="1"/>
+        <rect x="64" y="113" width="86" height="66" fill="#e2e2e2" stroke="#111" stroke-width="1"/>
+        <rect x="108" y="113" width="42" height="34" fill="#d4d4d4" fill-opacity="0.7" stroke="#111" stroke-width="1"/>
+        <!-- Small negative rectangle (Q2) -->
+        <rect x="130" y="96" width="20" height="17" fill="url(#negHatch)" stroke="#111" stroke-width="1" stroke-dasharray="2,2"/>
+        <!-- Dots -->
+        <circle cx="238" cy="48" r="4" fill="#111"/>
+        <circle cx="194" cy="76" r="4" fill="#111"/>
+        <circle cx="64" cy="179" r="4" fill="#111"/>
+        <circle cx="108" cy="147" r="4" fill="#111"/>
+        <circle cx="130" cy="96" r="4" fill="#111"/>
+        <text x="194" y="88" font-family="sans-serif" font-size="11" font-weight="bold" text-anchor="middle">+</text>
+        <text x="107" y="150" font-family="sans-serif" font-size="11" font-weight="bold" text-anchor="middle">+</text>
+        <text x="150" y="216" font-family="sans-serif" font-size="11" text-anchor="middle" fill="#333">Sum of signed areas &gt; 0</text>
+
+        <!-- Divider -->
+        <line x1="300" y1="14" x2="300" y2="218" stroke="#d4d4d4" stroke-width="1"/>
+
+        <!-- Right panel: Uncorrelated cloud -->
+        <text x="450" y="18" font-family="sans-serif" font-size="12" font-weight="bold" text-anchor="middle">2. Random Cloud: Areas Cancel Out</text>
+        <rect x="330" y="28" width="240" height="170" fill="#fff" stroke="#d4d4d4" stroke-width="1"/>
+        <line x1="450" y1="28" x2="450" y2="198" stroke="#666" stroke-width="1" stroke-dasharray="4,3"/>
+        <line x1="330" y1="113" x2="570" y2="113" stroke="#666" stroke-width="1" stroke-dasharray="4,3"/>
+        <!-- Q1 (+), Q3 (+), Q2 (-), Q4 (-) balanced -->
+        <rect x="450" y="55" width="70" height="58" fill="#e2e2e2" stroke="#111" stroke-width="1"/>
+        <rect x="380" y="113" width="70" height="58" fill="#e2e2e2" stroke="#111" stroke-width="1"/>
+        <rect x="380" y="55" width="70" height="58" fill="url(#negHatch)" stroke="#111" stroke-width="1" stroke-dasharray="3,2"/>
+        <rect x="450" y="113" width="70" height="58" fill="url(#negHatch)" stroke="#111" stroke-width="1" stroke-dasharray="3,2"/>
+        <circle cx="520" cy="55" r="4" fill="#111"/>
+        <circle cx="380" cy="171" r="4" fill="#111"/>
+        <circle cx="380" cy="55" r="4" fill="#111"/>
+        <circle cx="520" cy="171" r="4" fill="#111"/>
+        <text x="485" y="88" font-family="sans-serif" font-size="11" font-weight="bold" text-anchor="middle">+</text>
+        <text x="415" y="146" font-family="sans-serif" font-size="11" font-weight="bold" text-anchor="middle">+</text>
+        <text x="415" y="88" font-family="sans-serif" font-size="11" font-weight="bold" text-anchor="middle">&minus;</text>
+        <text x="485" y="146" font-family="sans-serif" font-size="11" font-weight="bold" text-anchor="middle">&minus;</text>
+        <text x="450" y="216" font-family="sans-serif" font-size="11" text-anchor="middle" fill="#333">Positive and negative areas sum to 0</text>
+      </svg>
+      <div class="figure-caption"><strong>Figure 1:</strong> Every centered point $(\tilde{x}_i, \tilde{y}_i)$ defines a signed rectangle from $(\bar{x}, \bar{y})$. Shaded rectangles (Q1, Q3) add positive area; hatched rectangles (Q2, Q4) subtract area.</div>
+    </div>
+
+    <p>
+      Add up all $n$ signed rectangles and you get $\sum_{i=1}^n \tilde{x}_i \tilde{y}_i$. Divide by $n$ (or $n - 1$) to get the average signed rectangle area, which is the <span class="term" data-term="covariance">covariance</span>. A large positive sum means upward tilt; a large negative sum means downward tilt; a sum near zero means the positive and negative rectangles canceled each other out.
+    </p>
+
+    <details class="mcq-box" data-correct="C" data-topic="Check 1: Signed Rectangles">
+      <p>Suppose a dataset has means $\bar{x} = 10$ and $\bar{y} = 20$. A new point arrives at $(x, y) = (6, 15)$. What signed rectangle area <span class="term" data-term="signed-rect">$\tilde{x}\tilde{y}$</span> does it contribute to the numerator of $r$?</p>
+      <label class="mcq-option" data-explain="Both coordinates are below their means (x - 10 = -4 and y - 20 = -5), and a negative times a negative is positive.">$-20$, because both $x$ and $y$ are below average.</label>
+      <label class="mcq-option" data-explain="You multiply the centered deviations (-4 and -5), not the raw coordinates 6 and 15.">$+90$, because $6 \times 15 = 90$.</label>
+      <label class="mcq-option" data-explain="Correct. The centered deviations are -4 and -5, so the point sits in the bottom-left quadrant and contributes (-4)(-5) = +20 to the positive trend.">$\mathbf{+20}$, because $(-4)(-5) = +20$ (bottom-left quadrant supports a positive trend).</label>
+    </details>
+
+    <h2>2. Kill the Units—and Reveal the Hidden Cosine</h2>
+    <p>
+      Raw covariance still has the units bug. If you convert $x$ from meters to centimeters, every $\tilde{x}_i$ stretches by $100$, so every rectangle gets $100\times$ wider and the total area explodes by $100\times$. To make our score blind to units, we need to divide out the overall stretch of $\tilde{x}$ and the overall stretch of $\tilde{y}$.
+    </p>
+    <p>
+      The natural measure of how stretched out a list of deviations is comes from the Pythagorean theorem: square each deviation, add them up, and take the square root. Call those two lengths <span class="term" data-term="l2-norm">$\|\tilde{x}\| = \sqrt{\sum \tilde{x}_i^2}$</span> and <span class="term" data-term="l2-norm">$\|\tilde{y}\| = \sqrt{\sum \tilde{y}_i^2}$</span>. Dividing the total signed area by the product of those two lengths gives the classic formula for Pearson's $r$:
+    </p>
+
+    <div class="math-block">
+      $$r \;=\; \frac{\sum_{i=1}^n (x_i - \bar{x})(y_i - \bar{y})}{\sqrt{\sum_{i=1}^n (x_i - \bar{x})^2}\,\sqrt{\sum_{i=1}^n (y_i - \bar{y})^2}} \;=\; \frac{\tilde{x} \cdot \tilde{y}}{\|\tilde{x}\|\,\|\tilde{y}\|} \;=\; \cos(\theta)$$
+    </div>
+
+    <p>
+      Stop and look at the right-hand side of that equation. This is the 3Blue1Brown moment where the algebra turns into geometry. Instead of viewing your data as $n$ dots sitting in a 2D plane, stack all $n$ centered $x$-values into a single $n$-dimensional vector $\tilde{x} = [\tilde{x}_1, \dots, \tilde{x}_n]^\top$, and all $n$ centered $y$-values into a second vector $\tilde{y} = [\tilde{y}_1, \dots, \tilde{y}_n]^\top$.
+    </p>
+    <p>
+      In that $n$-dimensional space, the numerator $\sum \tilde{x}_i \tilde{y}_i$ is literally the <span class="term" data-term="dot-product">dot product</span> $\tilde{x} \cdot \tilde{y}$, and the denominator is literally the product of their Euclidean lengths $\|\tilde{x}\|\|\tilde{y}\|$. Dividing a dot product by both vector lengths always gives $\cos(\theta)$, where <span class="term" data-term="sym-theta">$\theta$</span> is the angle between the two vectors.
+    </p>
+
+    <div class="figure-box">
+      <svg viewBox="0 0 600 220" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Dual view showing n dots in 2D scatter space on the left and two centered vectors separated by angle theta on the right">
+        <defs>
+          <marker id="rArr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#111"/>
+          </marker>
+        </defs>
+        <!-- Left: 2D Data View -->
+        <text x="145" y="18" font-family="sans-serif" font-size="12" font-weight="bold" text-anchor="middle">2D View: n Dots in (x, y) Space</text>
+        <rect x="35" y="30" width="220" height="150" fill="#fff" stroke="#d4d4d4" stroke-width="1"/>
+        <line x1="145" y1="30" x2="145" y2="180" stroke="#999" stroke-width="1" stroke-dasharray="3,3"/>
+        <line x1="35" y1="105" x2="255" y2="105" stroke="#999" stroke-width="1" stroke-dasharray="3,3"/>
+        <!-- 4 dots from worked example: (-2,-1), (-1,-2), (1,2), (2,1) -->
+        <line x1="65" y1="158" x2="225" y2="52" stroke="#111" stroke-width="1.5"/>
+        <circle cx="85" cy="130" r="4" fill="#111"/>
+        <circle cx="115" cy="155" r="4" fill="#111"/>
+        <circle cx="175" cy="55" r="4" fill="#111"/>
+        <circle cx="205" cy="80" r="4" fill="#111"/>
+        <text x="145" y="202" font-family="sans-serif" font-size="11" text-anchor="middle" fill="#444">4 centered points: (-2,-1), (-1,-2), (1,2), (2,1)</text>
+
+        <!-- Arrow between views -->
+        <line x1="270" y1="105" x2="318" y2="105" stroke="#111" stroke-width="1.6" marker-end="url(#rArr)"/>
+        <text x="294" y="96" font-family="sans-serif" font-size="10" text-anchor="middle" fill="#444">transpose</text>
+
+        <!-- Right: Vector View -->
+        <text x="460" y="18" font-family="sans-serif" font-size="12" font-weight="bold" text-anchor="middle">Vector View: 2 Arrows in R&#8319;</text>
+        <!-- Origin at (355, 165) -->
+        <circle cx="355" cy="165" r="3" fill="#111"/>
+        <!-- Vector x_tilde (horizontal-ish) -->
+        <line x1="355" y1="165" x2="545" y2="165" stroke="#111" stroke-width="2.2" marker-end="url(#rArr)"/>
+        <text x="552" y="169" font-family="monospace" font-size="12" font-weight="bold">x&#771;</text>
+        <!-- Vector y_tilde at 36.9 deg (cos = 0.8) -->
+        <line x1="355" y1="165" x2="507" y2="51" stroke="#111" stroke-width="2.2" stroke-dasharray="5,3" marker-end="url(#rArr)"/>
+        <text x="516" y="50" font-family="monospace" font-size="12" font-weight="bold">y&#771;</text>
+        <!-- Projection drop line -->
+        <line x1="507" y1="51" x2="507" y2="165" stroke="#888" stroke-width="1.2" stroke-dasharray="3,3"/>
+        <rect x="498" y="156" width="9" height="9" fill="none" stroke="#888" stroke-width="1"/>
+        <!-- Angle arc -->
+        <path d="M 415 165 A 60 60 0 0 0 403 129" fill="none" stroke="#111" stroke-width="1.6"/>
+        <text x="436" y="148" font-family="sans-serif" font-size="11.5" font-weight="bold">&theta; &approx; 37&deg;</text>
+        <text x="460" y="202" font-family="sans-serif" font-size="11" text-anchor="middle" fill="#444">r = cos(37&deg;) = 0.80</text>
+      </svg>
+      <div class="figure-caption"><strong>Figure 2:</strong> Re-indexing the exact same numbers turns $n$ points in 2D into 2 vectors in $\mathbb{R}^n$. Pearson's $r$ is simply $\cos(\theta)$ between $\tilde{x}$ and $\tilde{y}$.</div>
+    </div>
+
+    <p>
+      Once you see $r = \cos(\theta)$, every textbook property of Pearson's correlation becomes obvious without a single extra proof. Why is $r$ always trapped between $-1$ and $+1$? Because a cosine can never leave $[-1, 1]$ (the <span class="term" data-term="cauchy-schwarz">Cauchy-Schwarz inequality</span>). Why does scaling $x$ by $12$ or adding $+32$ to $y$ leave $r$ untouched? Adding a constant vanishes when you subtract the mean, and multiplying by a positive constant stretches the vector's length without changing its direction or the angle $\theta$. When $\theta = 0^\circ$, $\tilde{y}$ points in the exact same direction as $\tilde{x}$ ($r = +1$); when $\theta = 90^\circ$, they are perpendicular ($r = 0$); when $\theta = 180^\circ$, they point in exact opposite directions ($r = -1$).
+    </p>
+
+    <div class="worked">
+      <p><strong>Worked Example (4 points with exact mental math, no calculator):</strong></p>
+      <p>
+        Suppose 4 students have study hours $x = [2,\; 3,\; 5,\; 6]$ and quiz scores $y = [5,\; 4,\; 8,\; 7]$.<br>
+        1. <strong>Center at the means:</strong> $\bar{x} = \frac{16}{4} = \mathbf{4}$ and $\bar{y} = \frac{24}{4} = \mathbf{6}$. Subtracting gives $\tilde{x} = [-2,\; -1,\; +1,\; +2]$ and $\tilde{y} = [-1,\; -2,\; +2,\; +1]$.<br>
+        2. <strong>Add the signed rectangles (dot product):</strong> $\tilde{x} \cdot \tilde{y} = (-2)(-1) + (-1)(-2) + (1)(2) + (2)(1) = 2 + 2 + 2 + 2 = \mathbf{8}$.<br>
+        3. <strong>Find both vector lengths:</strong> $\|\tilde{x}\| = \sqrt{4 + 1 + 1 + 4} = \mathbf{\sqrt{10}}$, and $\|\tilde{y}\| = \sqrt{1 + 4 + 4 + 1} = \mathbf{\sqrt{10}}$.<br>
+        4. <strong>Divide to get $\cos(\theta)$:</strong> $r = \frac{8}{\sqrt{10}\cdot\sqrt{10}} = \frac{8}{10} = \mathbf{+0.80}$ (an angle of about $37^\circ$ between the two vectors).
+      </p>
+    </div>
+
+    <details class="mcq-box" data-correct="B" data-topic="Check 2: Vector Orthogonality &amp; r = 0">
+      <p>Keep the same centered vector $\tilde{x} = [-2,\; -1,\; +1,\; +2]$ from the worked example, but suppose a different quiz gave centered scores $\tilde{y} = [+1,\; -2,\; +2,\; -1]$. What is Pearson's $r$?</p>
+      <label class="mcq-option" data-explain="Check the dot product signs carefully: (-2)(1) + (-1)(-2) + (1)(2) + (2)(-1) = -2 + 2 + 2 - 2 = 0, not +0.80.">$+0.80$, because the numbers have the same magnitudes.</label>
+      <label class="mcq-option" data-explain="Correct. The dot product is (-2)(1) + (-1)(-2) + (1)(2) + (2)(-1) = -2 + 2 + 2 - 2 = 0. The two vectors are perpendicular (90 degrees), so r = cos(90 deg) = 0.">$\mathbf{0}$, because $\tilde{x} \cdot \tilde{y} = -2 + 2 + 2 - 2 = 0$ (the vectors meet at $90^\circ$).</label>
+      <label class="mcq-option" data-explain="Only two of the four products are negative; the other two are positive and cancel them out completely.">$-0.80$, because two of the terms are negative.</label>
+    </details>
+
+    <h2>3. Walk Through the Calculation Step by Step</h2>
+    <p>
+      Use the controls below to step through the three stages on different point clouds, or tap directly on the grid to drop your own points and watch the rectangles and angle $\theta$ respond.
+    </p>
+
+    <div class="interactive-card r-widget" id="r-explorer">
+      <div class="r-top">
+        <span class="r-readout" id="rw-val">r = +0.95</span>
+        <span class="r-sub" id="rw-angle">&theta; = 18&deg; &middot; n = 8</span>
+      </div>
+      <div class="r-btn-row" id="rw-steps">
+        <button type="button" class="r-btn active" data-step="1">1. Center</button>
+        <button type="button" class="r-btn" data-step="2">2. Rectangles</button>
+        <button type="button" class="r-btn" data-step="3">3. Fit &amp; cos(&theta;)</button>
+      </div>
+      <div class="r-svg-wrap">
+        <svg id="rw-svg" viewBox="0 0 320 220" aria-label="Interactive Pearson r step-by-step plot"></svg>
+      </div>
+      <div class="r-btn-row" id="rw-presets">
+        <button type="button" class="r-btn active" data-preset="pos">Positive</button>
+        <button type="button" class="r-btn" data-preset="neg">Negative</button>
+        <button type="button" class="r-btn" data-preset="curve">Curve (y = x&sup2;)</button>
+        <button type="button" class="r-btn" data-preset="outlier">Outlier</button>
+        <button type="button" class="r-btn" id="rw-clear">Clear</button>
+      </div>
+      <div class="r-caption" id="rw-cap"></div>
+    </div>
+
+    <h2>4. Where Pearson's $r$ Breaks (and What to Use Instead)</h2>
+    <p>
+      Because Pearson's $r$ is built from straight-line signed rectangles, it has two sharp blind spots you should always check with a scatter plot before trusting the number.
+    </p>
+    <p>
+      First, $r$ only detects <strong>linear</strong> patterns. Try the <strong>Curve ($y = x^2$)</strong> preset above: every point lies on an exact parabola with zero noise, yet $r = 0$. Why? The left half of the U-shape draws negative rectangles and the right half draws identical positive rectangles, so $\tilde{x} \cdot \tilde{y} = 0$ and the centered vectors sit at $90^\circ$. If a relationship is monotonic (always rising, just curved like $y = e^x$), <span class="term" data-term="spearman">Spearman's rank correlation ($\rho$)</span> fixes this by replacing raw values with their ranks $1, 2, \dots, n$ and running Pearson's formula on the ranks.
+    </p>
+    <p>
+      Second, $r$ is fragile to <strong>outliers</strong>. Look at the <strong>Outlier</strong> preset: a tight blob of unrelated points on the left has $r \approx 0$, yet adding a single point in the far top-right drags the mean crosshairs out and creates one giant positive rectangle that dominates the dot product, pushing $r$ past $+0.9$. Whenever your data has heavy tails or measurement glitches, Spearman's $\rho$ (which caps any extreme value at the highest rank) is much safer.
+    </p>
+
+    <details class="mcq-box" data-correct="A" data-topic="Check 3: Nonlinear Trap (y = x^2)">
+      <p>Four points follow the exact rule $y = x^2$: $x = [-2,\; -1,\; +1,\; +2]$ and $y = [4,\; 1,\; 1,\; 4]$ (so $\bar{x} = 0$ and $\bar{y} = 2.5$). What is Pearson's $r$?</p>
+      <label class="mcq-option" data-explain="Correct. The centered y-values are [+1.5, -1.5, -1.5, +1.5]. Multiplying by x gives (-2)(1.5) + (-1)(-1.5) + (1)(-1.5) + (2)(1.5) = -3 + 1.5 - 1.5 + 3 = 0, so r = 0 despite the exact parabola.">$\mathbf{0}$, because the left and right halves of the parabola produce equal and opposite signed rectangles.</label>
+      <label class="mcq-option" data-explain="r = +1 requires y to be a straight-line function a*x + b with a > 0, not a curved function like x^2.">$+1$, because $y$ is $100\%$ determined by $x$ with zero noise.</label>
+      <label class="mcq-option" data-explain="Symmetric U-shapes cancel out to exactly 0, not +0.5.">$+0.5$, because half the curve goes down and half goes up.</label>
+    </details>
+
+    <details class="mcq-box" data-correct="C" data-topic="Check 4: Scale and Shift Invariance">
+      <p>You measure the correlation between ice-cream sales ($x$) and daily temperature in Celsius ($y$) and get $r = +0.85$. If you convert every temperature to Fahrenheit using $F = 1.8\,C + 32$, what happens to $r$?</p>
+      <label class="mcq-option" data-explain="Pearson's r can never exceed +1, and scaling a vector by 1.8 does not change the angle between vectors.">It increases to $1.8 \times 0.85$ (capped at $+1.00$).</label>
+      <label class="mcq-option" data-explain="Adding +32 shifts the mean by +32 too, so (F - F_bar) = 1.8(C - C_bar); the +32 cancels out completely.">It drops slightly because adding $+32$ shifts the data away from the origin.</label>
+      <label class="mcq-option" data-explain="Correct. Adding +32 disappears during centering, and multiplying by +1.8 stretches the vector length without changing its direction, leaving cos(theta) = +0.85 untouched.">It stays $\mathbf{+0.85}$, because $+32$ cancels when centering and $+1.8$ scales vector length without changing the angle $\theta$.</label>
+    </details>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Metric</th>
+            <th>Mechanism</th>
+            <th>Tradeoff / Failure Mode</th>
+            <th>When to Use</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong><span class="term" data-term="covariance">Covariance</span></strong></td>
+            <td>Average signed rectangle area $\frac{1}{n-1}\sum \tilde{x}_i \tilde{y}_i$</td>
+            <td>Depends on units; unbounded scale makes cross-dataset comparison impossible</td>
+            <td>Building covariance matrices for PCA, Gaussians, or portfolio variance</td>
+          </tr>
+          <tr>
+            <td><strong><span class="term" data-term="pearsons-r">Pearson's $r$</span></strong></td>
+            <td>$\cos(\theta)$ between centered vectors $\tilde{x}, \tilde{y} \in \mathbb{R}^n$</td>
+            <td>Blind to non-linear curves ($y = x^2$ gives $r = 0$); easily hijacked by one outlier</td>
+            <td>Continuous variables with an approximately linear trend and clean tails</td>
+          </tr>
+          <tr>
+            <td><strong><span class="term" data-term="spearman">Spearman's $\rho$</span></strong></td>
+            <td>Pearson's $r$ computed on sorted ranks $1 \dots n$ instead of raw values</td>
+            <td>Still misses non-monotonic U-shapes; discards exact spacing between values</td>
+            <td>Curved monotonic trends (exponential/log) or data with outliers</td>
+          </tr>
+          <tr>
+            <td><strong><span class="term" data-term="mutual-info">Mutual Information</span></strong></td>
+            <td>Measures how much knowing $x$ reduces uncertainty (entropy) about $y$</td>
+            <td>Needs more data and careful binning/estimation; has no $+$/$-$ direction sign</td>
+            <td>Detecting arbitrary nonlinear dependencies (U-shapes, circles, clusters)</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="score-bar"></div>
+
+    <div class="interactive-card" id="spaced-widget"></div>
+  </main>
+
+  <script>
+    var GLOSSARY = {
+      'pearsons-r': {
+        title: "Pearson's Correlation Coefficient ($r$)",
+        body: 'A unit-free score from $-1$ to $+1$ measuring the strength and direction of a straight-line relationship between two variables: $r = \\frac{\\tilde{x} \\cdot \\tilde{y}}{\\|\\tilde{x}\\|\\|\\tilde{y}\\|} = \\cos(\\theta)$.'
+      },
+      'sym-mean': {
+        title: 'Sample Means ($\\bar{x}, \\bar{y}$)',
+        body: 'The arithmetic averages $\\bar{x} = \\frac{1}{n}\\sum x_i$ and $\\bar{y} = \\frac{1}{n}\\sum y_i$. Subtracting them moves the cloud\'s center of mass to $(0, 0)$.'
+      },
+      'centered-dev': {
+        title: 'Centered Deviations ($\\tilde{x}_i, \\tilde{y}_i$)',
+        body: 'Each observation minus its column mean: $\\tilde{x}_i = x_i - \\bar{x}$ and $\\tilde{y}_i = y_i - \\bar{y}$. Always sums to $0$.'
+      },
+      'signed-rect': {
+        title: 'Signed Rectangle Area ($\\tilde{x}_i \\tilde{y}_i$)',
+        body: 'The product of a point\'s horizontal and vertical distance from the mean. Positive in Q1 and Q3 (both above or both below average); negative in Q2 and Q4.'
+      },
+      'covariance': {
+        title: 'Covariance',
+        body: 'The average signed rectangle area across the dataset: $\\text{Cov}(x, y) = \\frac{1}{n-1}\\sum (x_i - \\bar{x})(y_i - \\bar{y})$. Keeps the units of $x \\times y$.'
+      },
+      'l2-norm': {
+        title: 'Euclidean Vector Length ($\\|\\tilde{x}\\|$)',
+        body: 'The $L_2$ norm $\\|\\tilde{x}\\| = \\sqrt{\\sum_{i=1}^n \\tilde{x}_i^2}$. Dividing by $\\|\\tilde{x}\\|$ shrinks the vector to length $1$ and cancels out measurement units.'
+      },
+      'dot-product': {
+        title: 'Dot Product ($\\tilde{x} \\cdot \\tilde{y}$)',
+        body: 'Multiplying matching coordinates of two vectors and adding them up: $\\sum_{i=1}^n \\tilde{x}_i \\tilde{y}_i = \\|\\tilde{x}\\|\\|\\tilde{y}\\|\\cos(\\theta)$.'
+      },
+      'cosine-angle': {
+        title: 'Cosine of the Angle ($\\cos\\theta$)',
+        body: 'Measures how aligned two vectors are: $+1$ at $0^\\circ$ (same direction), $0$ at $90^\\circ$ (perpendicular), and $-1$ at $180^\\circ$ (exact opposite).'
+      },
+      'sym-theta': {
+        title: 'Angle Between Centered Vectors ($\\theta$)',
+        body: 'The angle in $\\mathbb{R}^n$ between the centered data vector $\\tilde{x}$ and $\\tilde{y}$. Smaller $\\theta$ means tighter linear alignment.'
+      },
+      'cauchy-schwarz': {
+        title: 'Cauchy-Schwarz Inequality',
+        body: 'For any two vectors, $|\\tilde{x} \\cdot \\tilde{y}| \\le \\|\\tilde{x}\\|\\|\\tilde{y}\\|$. Dividing both sides by $\\|\\tilde{x}\\|\\|\\tilde{y}\\|$ proves $-1 \\le r \\le +1$.'
+      },
+      'spearman': {
+        title: "Spearman's Rank Correlation ($\\rho$)",
+        body: 'Replaces raw $x$ and $y$ values with their sorted ranks ($1, 2, \\dots, n$) and computes Pearson\'s $r$ on those ranks. Robust to outliers and curved monotonic trends.'
+      },
+      'mutual-info': {
+        title: 'Mutual Information $I(X; Y)$',
+        body: 'An information-theoretic measure of how much knowing $X$ reduces uncertainty about $Y$. Catches arbitrary nonlinear patterns like U-shapes and circles.'
+      }
+    };
+
+    var SPACED_CARDS = [
+      {
+        q: 'In the 2D scatter view, what does each term $(x_i - \\bar{x})(y_i - \\bar{y})$ in the numerator of Pearson\'s $r$ represent geometrically?',
+        a: 'The signed area of the rectangle from the mean $(\\bar{x}, \\bar{y})$ to point $(x_i, y_i)$: positive in Q1/Q3 (both above or both below average) and negative in Q2/Q4.'
+      },
+      {
+        q: 'What is the $n$-dimensional geometric interpretation of Pearson\'s $r$?',
+        a: 'Pack the centered deviations into two vectors $\\tilde{x}, \\tilde{y} \\in \\mathbb{R}^n$. Then $r = \\frac{\\tilde{x} \\cdot \\tilde{y}}{\\|\\tilde{x}\\|\\|\\tilde{y}\\|} = \\cos(\\theta)$, the cosine of the angle between them.'
+      },
+      {
+        q: 'Why does converting a variable from Celsius to Fahrenheit ($F = 1.8C + 32$) leave Pearson\'s $r$ completely unchanged?',
+        a: 'The $+32$ shift cancels out when subtracting the mean, and multiplying by $+1.8$ scales the vector\'s length without changing its direction or the angle $\\theta$.'
+      },
+      {
+        q: 'Why does a noiseless parabola $y = x^2$ on symmetric $x$ values give Pearson\'s $r = 0$?',
+        a: 'The left half draws negative signed rectangles and the right half draws equal positive rectangles, so $\\tilde{x} \\cdot \\tilde{y} = 0$ (the centered vectors are orthogonal at $90^\\circ$).'
+      },
+      {
+        q: 'When should you prefer Spearman\'s $\\rho$ over Pearson\'s $r$?',
+        a: 'When the relationship is curved but monotonic (like $y = e^x$) or when heavy outliers would dominate the squared lengths and dot product in Pearson\'s $r$.'
+      }
+    ];
+
+    /* Interactive 3-Step Pearson's r Explorer */
+    (function () {
+      var W = 320, H = 220, PAD = 18;
+      var svg = document.getElementById('rw-svg');
+      var valEl = document.getElementById('rw-val');
+      var angEl = document.getElementById('rw-angle');
+      var capEl = document.getElementById('rw-cap');
+      var stepBtns = document.querySelectorAll('#rw-steps [data-step]');
+      var presetBtns = document.querySelectorAll('#rw-presets [data-preset]');
+
+      var PRESETS = {
+        pos: [[14,20],[26,32],[38,40],[48,54],[58,52],[70,74],[80,82],[88,88]],
+        neg: [[14,88],[26,76],[36,68],[48,54],[58,48],[70,34],[80,22],[88,14]],
+        curve: [[12,86],[22,58],[32,36],[42,22],[50,16],[58,22],[68,36],[78,58],[88,86]],
+        outlier: [[14,26],[18,18],[22,30],[25,16],[28,26],[31,20],[20,23],[88,88]]
+      };
+
+      var pts = PRESETS.pos.map(function (p) { return [p[0], p[1]]; });
+      var step = 1;
+
+      function toX(x) { return PAD + (x / 100) * (W - 2 * PAD); }
+      function toY(y) { return H - PAD - (y / 100) * (H - 2 * PAD); }
+      function fromX(px) { return Math.max(3, Math.min(97, ((px - PAD) / (W - 2 * PAD)) * 100)); }
+      function fromY(py) { return Math.max(3, Math.min(97, ((H - PAD - py) / (H - 2 * PAD)) * 100)); }
+
+      function el(tag, attrs) {
+        var n = document.createElementNS('http://www.w3.org/2000/svg', tag);
+        for (var k in attrs) { n.setAttribute(k, attrs[k]); }
+        return n;
+      }
+
+      function compute(arr) {
+        var n = arr.length;
+        if (n < 2) return null;
+        var sx = 0, sy = 0, i;
+        for (i = 0; i < n; i++) { sx += arr[i][0]; sy += arr[i][1]; }
+        var mx = sx / n, my = sy / n;
+        var num = 0, dx2 = 0, dy2 = 0;
+        for (i = 0; i < n; i++) {
+          var dx = arr[i][0] - mx, dy = arr[i][1] - my;
+          num += dx * dy; dx2 += dx * dx; dy2 += dy * dy;
+        }
+        var den = Math.sqrt(dx2 * dy2);
+        var r = den < 1e-9 ? null : Math.max(-1, Math.min(1, num / den));
+        var m = dx2 > 1e-9 ? num / dx2 : 0;
+        return { mx: mx, my: my, num: num, den: den, r: r, m: m, b: my - m * mx };
+      }
+
+      function render() {
+        svg.innerHTML = '';
+        var defs = el('defs', {});
+        var pat = el('pattern', { id: 'rwHatch', width: 6, height: 6, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' });
+        pat.appendChild(el('line', { x1: 0, y1: 0, x2: 0, y2: 6, stroke: '#555', 'stroke-width': 1.2 }));
+        defs.appendChild(pat);
+        svg.appendChild(defs);
+
+        svg.appendChild(el('rect', { x: PAD, y: PAD, width: W - 2 * PAD, height: H - 2 * PAD, fill: '#fff', stroke: '#e0e0e0', 'stroke-width': 1 }));
+
+        var s = compute(pts);
+        if (s) {
+          var cx = toX(s.mx), cy = toY(s.my);
+          if (step === 2) {
+            for (var i = 0; i < pts.length; i++) {
+              var px = toX(pts[i][0]), py = toY(pts[i][1]);
+              var prod = (pts[i][0] - s.mx) * (pts[i][1] - s.my);
+              svg.appendChild(el('rect', {
+                x: Math.min(cx, px), y: Math.min(cy, py),
+                width: Math.abs(px - cx), height: Math.abs(py - cy),
+                fill: prod >= 0 ? '#dcdcdc' : 'url(#rwHatch)',
+                'fill-opacity': prod >= 0 ? 0.45 : 0.85,
+                stroke: '#555', 'stroke-width': 0.8,
+                'stroke-dasharray': prod >= 0 ? '' : '2,2'
+              }));
+            }
+          }
+          svg.appendChild(el('line', { x1: cx, y1: PAD, x2: cx, y2: H - PAD, stroke: '#888', 'stroke-width': 1, 'stroke-dasharray': '3,3' }));
+          svg.appendChild(el('line', { x1: PAD, y1: cy, x2: W - PAD, y2: cy, stroke: '#888', 'stroke-width': 1, 'stroke-dasharray': '3,3' }));
+
+          if (step === 3 && s.r !== null) {
+            svg.appendChild(el('line', {
+              x1: toX(0), y1: toY(s.b), x2: toX(100), y2: toY(s.m * 100 + s.b),
+              stroke: '#111', 'stroke-width': 1.8
+            }));
+          }
+        }
+
+        for (var j = 0; j < pts.length; j++) {
+          svg.appendChild(el('circle', { cx: toX(pts[j][0]), cy: toY(pts[j][1]), r: 4, fill: '#111', stroke: '#fff', 'stroke-width': 1 }));
+        }
+
+        if (!s || s.r === null) {
+          valEl.textContent = 'r = —';
+          angEl.textContent = 'n = ' + pts.length;
+          capEl.textContent = 'Tap anywhere on the grid to place at least 2 points.';
+        } else {
+          var sign = s.r > 0.005 ? '+' : '';
+          var deg = Math.round(Math.acos(s.r) * 180 / Math.PI);
+          valEl.textContent = 'r = ' + sign + s.r.toFixed(2);
+          angEl.textContent = 'θ = ' + deg + '° · n = ' + pts.length;
+          if (step === 1) {
+            capEl.textContent = 'Step 1 (Center): Dashed crosshairs sit at (x̄, ȳ) = (' + s.mx.toFixed(1) + ', ' + s.my.toFixed(1) + '). Subtracting the means shifts the cloud to (0, 0).';
+          } else if (step === 2) {
+            capEl.textContent = 'Step 2 (Signed Rectangles): Shaded rectangles add positive area; hatched ones subtract. Net sum Σ x̃ᵢỹᵢ = ' + Math.round(s.num) + '.';
+          } else {
+            capEl.textContent = 'Step 3 (Normalize): Dividing ' + Math.round(s.num) + ' by ||x̃||·||ỹ|| = ' + Math.round(s.den) + ' gives r = ' + sign + s.r.toFixed(2) + ' = cos(' + deg + '°).';
+          }
+        }
+      }
+
+      stepBtns.forEach(function (b) {
+        b.addEventListener('click', function () {
+          step = parseInt(b.getAttribute('data-step'), 10);
+          stepBtns.forEach(function (x) { x.classList.toggle('active', x === b); });
+          render();
+        });
+      });
+
+      presetBtns.forEach(function (b) {
+        b.addEventListener('click', function () {
+          var key = b.getAttribute('data-preset');
+          pts = PRESETS[key].map(function (p) { return [p[0], p[1]]; });
+          presetBtns.forEach(function (x) { x.classList.toggle('active', x === b); });
+          render();
+        });
+      });
+
+      document.getElementById('rw-clear').addEventListener('click', function () {
+        pts = [];
+        presetBtns.forEach(function (x) { x.classList.remove('active'); });
+        render();
+      });
+
+      svg.addEventListener('click', function (e) {
+        var rect = svg.getBoundingClientRect();
+        var px = ((e.clientX - rect.left) / rect.width) * W;
+        var py = ((e.clientY - rect.top) / rect.height) * H;
+        pts.push([fromX(px), fromY(py)]);
+        presetBtns.forEach(function (x) { x.classList.remove('active'); });
+        render();
+      });
+
+      render();
+    })();
+  </script>
+</body>
+</html>
