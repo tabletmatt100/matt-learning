@@ -208,7 +208,80 @@
       <label class="mcq-option" data-explain="Only two of the four products are negative; the other two are positive and cancel them out completely.">$-0.80$, because two of the terms are negative.</label>
     </details>
 
-    <h2>3. Walk Through the Calculation Step by Step</h2>
+    <h2>3. Drop a Perpendicular: Why $R^2$ Is Literally Pythagoras</h2>
+    <p>
+      Look back at the right panel of Figure 2. Once $\tilde{x}$ and $\tilde{y}$ are two arrows meeting at angle $\theta$, a second geometric fact falls straight into your lap: drop a perpendicular from the tip of $\tilde{y}$ down onto the line along $\tilde{x}$.
+    </p>
+    <p>
+      That <span class="term" data-term="projection">orthogonal projection</span> splits $\tilde{y}$ into two perpendicular legs of a right triangle. The shadow lying along $\tilde{x}$ is the vector of <span class="term" data-term="best-fit-pred">best-fit line predictions $\hat{\tilde{y}}$</span> (the closest multiple $m\tilde{x}$ you can get to $\tilde{y}$), with length $\|\hat{\tilde{y}}\| = \|\tilde{y}\|\,|\cos\theta| = |r|\,\|\tilde{y}\|$. The vertical drop from $\hat{\tilde{y}}$ up to $\tilde{y}$ is the residual error vector $e = \tilde{y} - \hat{\tilde{y}}$, with length $\|e\| = \|\tilde{y}\|\,\sin\theta$.
+    </p>
+
+    <div class="figure-box">
+      <svg viewBox="0 0 600 215" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Right triangle in R^n showing centered y split into its projection y-hat along x and orthogonal residual e, illustrating cos^2(theta) + sin^2(theta) = 1">
+        <defs>
+          <marker id="pArr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#111"/>
+          </marker>
+        </defs>
+        <text x="300" y="18" font-family="sans-serif" font-size="12.5" font-weight="bold" text-anchor="middle">The Right Triangle Behind Least-Squares Regression &amp; R&sup2;</text>
+
+        <!-- Base line along x_tilde -->
+        <line x1="80" y1="165" x2="515" y2="165" stroke="#ccc" stroke-width="1.2" stroke-dasharray="4,3"/>
+        <text x="524" y="169" font-family="monospace" font-size="12" fill="#555">line along x&#771;</text>
+
+        <!-- Hypotenuse: y_tilde (length 260, angle ~37 deg -> dx=208, dy=-156 ->Wait scale to fit: dx=240, dy=-110) -->
+        <!-- Let's use exact 4:3 ratio for 3-4-5 triangle! dx = 240, dy = -180 -> too tall; use dx = 200, dy = -150? y=165-150=15 (close to title). Use dx = 180, dy = -135 -> y=30! Wait: 165-135=30, perfect! -->
+        <!-- Base projection y_hat: (110, 165) to (350, 165) -> dx=240? Let's use (120, 165) to (320, 165): dx=200, dy=-120? No, 4:3 with scale 35 => dx=140, dy=-105 (165-105=60). With scale 40 => dx=160, dy=-120 (165-120=45). Let's use scale 42 => dx=168, dy=-126 (165-126=39)! -->
+        <circle cx="150" cy="165" r="3" fill="#111"/>
+
+        <!-- Shaded triangle interior -->
+        <polygon points="150,165 318,165 318,39" fill="#f4f4f4" stroke="none"/>
+
+        <!-- Projection vector y_hat along x_tilde -->
+        <line x1="150" y1="165" x2="314" y2="165" stroke="#111" stroke-width="2.4" marker-end="url(#pArr)"/>
+        <text x="234" y="184" font-family="sans-serif" font-size="11.5" font-weight="bold" text-anchor="middle">y&#770;&#771; (explained): length = r &middot; ||y&#771;|| = 0.8 ||y&#771;||</text>
+
+        <!-- Residual vector e perpendicular to x_tilde -->
+        <line x1="318" y1="165" x2="318" y2="43" stroke="#555" stroke-width="2" stroke-dasharray="5,3" marker-end="url(#pArr)"/>
+        <text x="330" y="106" font-family="sans-serif" font-size="11.5" fill="#333">e (residual error)</text>
+        <text x="330" y="122" font-family="sans-serif" font-size="11" fill="#555">length = sin(&theta;) ||y&#771;|| = 0.6 ||y&#771;||</text>
+
+        <!-- Right angle marker -->
+        <rect x="307" y="154" width="11" height="11" fill="none" stroke="#555" stroke-width="1.2"/>
+
+        <!-- Hypotenuse vector y_tilde -->
+        <line x1="150" y1="165" x2="315" y2="41" stroke="#111" stroke-width="2.4" marker-end="url(#pArr)"/>
+        <text x="218" y="90" font-family="sans-serif" font-size="11.5" font-weight="bold" text-anchor="end">y&#771; (total)</text>
+
+        <!-- Angle arc -->
+        <path d="M 196 165 A 46 46 0 0 0 187 137" fill="none" stroke="#111" stroke-width="1.5"/>
+        <text x="206" y="153" font-family="sans-serif" font-size="11" font-weight="bold">&theta;</text>
+
+        <text x="300" y="206" font-family="sans-serif" font-size="11" text-anchor="middle" fill="#333">Pythagoras: (0.8)&sup2; + (0.6)&sup2; = 0.64 + 0.36 = 1.00 &nbsp;&rarr;&nbsp; R&sup2; = 64% explained, 36% leftover</text>
+      </svg>
+      <div class="figure-caption"><strong>Figure 3:</strong> Dropping a perpendicular from $\tilde{y}$ onto $\tilde{x}$ turns least-squares regression into a right triangle. For our $r = 0.80$ worked example, it is a classic $3\text{-}4\text{-}5$ triangle: $r^2 = 64\%$ of the squared spread lies along the line, and $36\%$ sits in the perpendicular residual.</div>
+    </div>
+
+    <p>
+      Apply the Pythagorean theorem to that triangle: $\|\hat{\tilde{y}}\|^2 + \|e\|^2 = \|\tilde{y}\|^2$. Divide both sides by the total squared length $\|\tilde{y}\|^2$, and you get the identity behind <span class="term" data-term="r-squared">$R^2$ (variance explained)</span>:
+    </p>
+
+    <div class="math-block">
+      $$\underbrace{\frac{\|\hat{\tilde{y}}\|^2}{\|\tilde{y}\|^2}}_{r^2 \;=\; \cos^2(\theta)} \;+\; \underbrace{\frac{\|e\|^2}{\|\tilde{y}\|^2}}_{1 - r^2 \;=\; \sin^2(\theta)} \;=\; 1$$
+    </div>
+
+    <p>
+      This also explains where the regression slope $m$ comes from. The shadow $\hat{\tilde{y}}$ has signed length $r\|\tilde{y}\|$ along $\tilde{x}$, so to write $\hat{\tilde{y}} = m\,\tilde{x}$ you just divide that shadow length by the length of $\tilde{x}$: $m = r\,\frac{\|\tilde{y}\|}{\|\tilde{x}\|} = r\,\frac{s_y}{s_x}$. Every time you move one standard deviation $s_x$ to the right, the best-fit line predicts you move only $r$ standard deviations $s_y$ up—never a full standard deviation unless $|r| = 1$. That shrinkage toward the mean is literally the geometric origin of "regression to the mean."
+    </p>
+
+    <details class="mcq-box" data-correct="B" data-topic="Check 3: Right Triangle &amp; R^2">
+      <p>In a dataset with $r = +0.60$, what fraction of the variance in $y$ is explained by the best-fit line (<span class="term" data-term="r-squared">$R^2$</span>), and what fraction remains in the perpendicular residual?</p>
+      <label class="mcq-option" data-explain="Variance is squared length, so you square r (0.60^2 = 0.36), not use r directly.">$60\%$ explained and $40\%$ leftover.</label>
+      <label class="mcq-option" data-explain="Correct. By Pythagoras, r^2 = 0.60^2 = 0.36 (36% explained) and 1 - r^2 = 0.64 (64% leftover)—another 3-4-5 right triangle! (0.6^2 + 0.8^2 = 1).">$\mathbf{36\%}$ explained ($r^2 = 0.36$) and $\mathbf{64\%}$ leftover ($1 - r^2 = 0.64$).</label>
+      <label class="mcq-option" data-explain="r = 0.60 means 0.60^2 = 0.36 is explained, leaving 1 - 0.36 = 0.64 in the residual, not 0.36.">$\mathbf{64\%}$ explained and $\mathbf{36\%}$ leftover.</label>
+    </details>
+
+    <h2>4. Walk Through the Calculation Step by Step</h2>
     <p>
       Use the controls below to step through the three stages on different point clouds, or tap directly on the grid to drop your own points and watch the rectangles and angle $\theta$ respond.
     </p>
@@ -236,7 +309,7 @@
       <div class="r-caption" id="rw-cap"></div>
     </div>
 
-    <h2>4. Where Pearson's $r$ Breaks (and What to Use Instead)</h2>
+    <h2>5. Where Pearson's $r$ Breaks (and What to Use Instead)</h2>
     <p>
       Because Pearson's $r$ is built from straight-line signed rectangles, it has two sharp blind spots you should always check with a scatter plot before trusting the number.
     </p>
@@ -247,14 +320,14 @@
       Second, $r$ is fragile to <strong>outliers</strong>. Look at the <strong>Outlier</strong> preset: a tight blob of unrelated points on the left has $r \approx 0$, yet adding a single point in the far top-right drags the mean crosshairs out and creates one giant positive rectangle that dominates the dot product, pushing $r$ past $+0.9$. Whenever your data has heavy tails or measurement glitches, Spearman's $\rho$ (which caps any extreme value at the highest rank) is much safer.
     </p>
 
-    <details class="mcq-box" data-correct="A" data-topic="Check 3: Nonlinear Trap (y = x^2)">
+    <details class="mcq-box" data-correct="A" data-topic="Check 4: Nonlinear Trap (y = x^2)">
       <p>Four points follow the exact rule $y = x^2$: $x = [-2,\; -1,\; +1,\; +2]$ and $y = [4,\; 1,\; 1,\; 4]$ (so $\bar{x} = 0$ and $\bar{y} = 2.5$). What is Pearson's $r$?</p>
       <label class="mcq-option" data-explain="Correct. The centered y-values are [+1.5, -1.5, -1.5, +1.5]. Multiplying by x gives (-2)(1.5) + (-1)(-1.5) + (1)(-1.5) + (2)(1.5) = -3 + 1.5 - 1.5 + 3 = 0, so r = 0 despite the exact parabola.">$\mathbf{0}$, because the left and right halves of the parabola produce equal and opposite signed rectangles.</label>
       <label class="mcq-option" data-explain="r = +1 requires y to be a straight-line function a*x + b with a > 0, not a curved function like x^2.">$+1$, because $y$ is $100\%$ determined by $x$ with zero noise.</label>
       <label class="mcq-option" data-explain="Symmetric U-shapes cancel out to exactly 0, not +0.5.">$+0.5$, because half the curve goes down and half goes up.</label>
     </details>
 
-    <details class="mcq-box" data-correct="C" data-topic="Check 4: Scale and Shift Invariance">
+    <details class="mcq-box" data-correct="C" data-topic="Check 5: Scale and Shift Invariance">
       <p>You measure the correlation between ice-cream sales ($x$) and daily temperature in Celsius ($y$) and get $r = +0.85$. If you convert every temperature to Fahrenheit using $F = 1.8\,C + 32$, what happens to $r$?</p>
       <label class="mcq-option" data-explain="Pearson's r can never exceed +1, and scaling a vector by 1.8 does not change the angle between vectors.">It increases to $1.8 \times 0.85$ (capped at $+1.00$).</label>
       <label class="mcq-option" data-explain="Adding +32 shifts the mean by +32 too, so (F - F_bar) = 1.8(C - C_bar); the +32 cancels out completely.">It drops slightly because adding $+32$ shifts the data away from the origin.</label>
@@ -347,6 +420,18 @@
         title: 'Cauchy-Schwarz Inequality',
         body: 'For any two vectors, $|\\tilde{x} \\cdot \\tilde{y}| \\le \\|\\tilde{x}\\|\\|\\tilde{y}\\|$. Dividing both sides by $\\|\\tilde{x}\\|\\|\\tilde{y}\\|$ proves $-1 \\le r \\le +1$.'
       },
+      'projection': {
+        title: 'Orthogonal Projection ($\\text{proj}_{\\tilde{x}}(\\tilde{y})$)',
+        body: 'Dropping a perpendicular from $\\tilde{y}$ onto the line along $\\tilde{x}$ gives the closest multiple $m\\tilde{x}$ to $\\tilde{y}$—which is literally the least-squares regression line.'
+      },
+      'best-fit-pred': {
+        title: 'Centered Best-Fit Predictions ($\\hat{\\tilde{y}}$)',
+        body: 'The vector of predicted $y$-deviations on the least-squares line: $\\hat{\\tilde{y}} = m\\tilde{x}$ with length $|r|\\|\\tilde{y}\\|$.'
+      },
+      'r-squared': {
+        title: 'Coefficient of Determination ($R^2 = r^2$)',
+        body: 'The fraction of total squared spread (variance) in $y$ explained by the linear projection onto $x$: $\\frac{\\|\\hat{\\tilde{y}}\\|^2}{\\|\\tilde{y}\\|^2} = \\cos^2(\\theta) = r^2$.'
+      },
       'spearman': {
         title: "Spearman's Rank Correlation ($\\rho$)",
         body: 'Replaces raw $x$ and $y$ values with their sorted ranks ($1, 2, \\dots, n$) and computes Pearson\'s $r$ on those ranks. Robust to outliers and curved monotonic trends.'
@@ -365,6 +450,10 @@
       {
         q: 'What is the $n$-dimensional geometric interpretation of Pearson\'s $r$?',
         a: 'Pack the centered deviations into two vectors $\\tilde{x}, \\tilde{y} \\in \\mathbb{R}^n$. Then $r = \\frac{\\tilde{x} \\cdot \\tilde{y}}{\\|\\tilde{x}\\|\\|\\tilde{y}\\|} = \\cos(\\theta)$, the cosine of the angle between them.'
+      },
+      {
+        q: 'Geometrically, why does $R^2$ (the fraction of variance explained by linear regression) equal $r^2$?',
+        a: 'Projecting $\\tilde{y}$ onto $\\tilde{x}$ forms a right triangle with legs $\\hat{\\tilde{y}}$ (length $|r|\\|\\tilde{y}\\|$) and residual $e$ (length $\\sin\\theta\\|\\tilde{y}\\|$). By Pythagoras, $\\cos^2\\theta + \\sin^2\\theta = 1$, so $r^2$ is the explained squared-length fraction.'
       },
       {
         q: 'Why does converting a variable from Celsius to Fahrenheit ($F = 1.8C + 32$) leave Pearson\'s $r$ completely unchanged?',
@@ -484,7 +573,8 @@
           } else if (step === 2) {
             capEl.textContent = 'Step 2 (Signed Rectangles): Shaded rectangles add positive area; hatched ones subtract. Net sum Σ x̃ᵢỹᵢ = ' + Math.round(s.num) + '.';
           } else {
-            capEl.textContent = 'Step 3 (Normalize): Dividing ' + Math.round(s.num) + ' by ||x̃||·||ỹ|| = ' + Math.round(s.den) + ' gives r = ' + sign + s.r.toFixed(2) + ' = cos(' + deg + '°).';
+            var r2pct = Math.round(s.r * s.r * 100);
+            capEl.textContent = 'Step 3 (Normalize): Dividing ' + Math.round(s.num) + ' by ||x̃||·||ỹ|| = ' + Math.round(s.den) + ' gives r = ' + sign + s.r.toFixed(2) + ' = cos(' + deg + '°), so R² = ' + r2pct + '% of variance lies along the line.';
           }
         }
       }

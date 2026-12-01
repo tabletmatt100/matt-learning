@@ -4,7 +4,7 @@
    plus dynamically discovers any new articles listed in index.html.
    ========================================================================== */
 
-var CACHE_NAME = 'matt-learning-v55';
+var CACHE_NAME = 'matt-learning-v56';
 
 var CORE_ASSETS = [
   './',
