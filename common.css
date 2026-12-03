@@ -1286,9 +1286,10 @@ footer.article-footer a { font-weight: 600; padding: 8px 0; display: inline-bloc
   table.sticky-table > thead > tr > th:first-child,
   table.sticky-table > tbody > tr > th:first-child,
   table.sticky-table > tbody > tr > td:first-child {
+    min-width: min(6rem, 36vw);
     max-width: 38vw;
+    word-break: normal;
     overflow-wrap: break-word;
-    word-break: break-word;
   }
   table.cm th, table.cm td {
     padding: 7px 8px;
