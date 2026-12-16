@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>UL2: Unifying Language Learning Paradigms</title>
+
+  <link rel="stylesheet" href="katex/katex.min.css" onerror="this.onerror=null;this.href='https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css';">
+  <script defer src="katex/katex.min.js" onerror="this.onerror=null;this.src='https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js';"></script>
+  <script defer src="katex/contrib/auto-render.min.js" onerror="this.onerror=null;this.src='https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js';"></script>
+  <link rel="stylesheet" href="common.css">
+  <script src="common.js"></script>
+</head>
+<body>
+  <main>
+    <h1>UL2: Unifying Language Learning With a Mixture of Denoisers</h1>
+
+    <p>
+      For years, pre-training language models forced an awkward choice. If you trained a model like BERT or T5 to fill in short masked blanks using bidirectional context, it crushed classification, extraction, and reading comprehension—but stumbled at open-ended writing and few-shot prompting. If instead you trained a GPT-style model to predict the next token left-to-right, it excelled at generation and prompting—but lagged on classification tasks where seeing the whole sentence at once helps.
+    </p>
+    <p>
+      In 2022, Yi Tay and colleagues at Google Research noticed that these two camps weren't really fighting over architectures. They were fighting over <em>how you corrupt text during pre-training</em>. Every major pre-training objective is just a different way of hiding pieces of a document and asking the model to reconstruct them.
+    </p>
+    <p>
+      Their framework, <strong>UL2</strong> (<span class="term" data-term="ul2">Unifying Language Learning Paradigms</span>), refuses to pick a single objective. Instead, it trains one model on a <span class="term" data-term="mod">Mixture-of-Denoisers (MoD)</span> that spans short fill-in-the-blank, long-range reconstruction, and left-to-right continuation, with a single prefix token telling the model which mode it is in.
+    </p>
+
+    <h2>1. The Mixture-of-Denoisers: R, S, and X</h2>
+    <p>
+      UL2 defines any denoising objective with two simple knobs: the average length of each hidden span (<span class="term" data-term="sym-mu">$\mu$</span>) and the fraction of the document that gets hidden (<span class="term" data-term="sym-r">$r$</span>). Every hidden span is replaced by a numbered <span class="term" data-term="sentinel">sentinel token</span> like <code>&lt;X&gt;</code> or <code>&lt;Y&gt;</code>, and the model has to generate the missing spans in order.
+    </p>
+    <p>
+      By turning those two knobs, UL2 builds three complementary training regimes:
+    </p>
+    <p>
+      The <span class="term" data-term="r-denoiser"><strong>R-Denoiser</strong> (Regular)</span> uses short spans ($\mu \in \{3, 8\}$) and a low corruption rate ($r = 0.15$). This is classic T5 <span class="term" data-term="span-corruption">span corruption</span>. Because 85% of the sentence stays visible, the model leans heavily on local bidirectional context—great for language understanding, weak for writing long passages.
+    </p>
+    <p>
+      The <span class="term" data-term="s-denoiser"><strong>S-Denoiser</strong> (Sequential)</span> splits the text into two clean halves: a prefix that stays completely visible, and a single contiguous suffix ($r \approx 0.25$) that the model must generate from left to right. This is <span class="term" data-term="prefix-lm">Prefix Language Modeling</span>, and it is what teaches the model to follow prompts and write coherent continuations.
+    </p>
+    <p>
+      The <span class="term" data-term="x-denoiser"><strong>X-Denoiser</strong> (Extreme)</span> cranks up the difficulty with either very long spans ($\mu \in \{12, 32\}$) or a high corruption rate ($r = 0.50$). Half the document disappears in big chunks. To recover those chunks from sparse surviving clues, the model has to combine deep global reasoning with long-form generation—bridging the gap between R and S.
+    </p>
+
+    <div class="figure-box">
+      <svg viewBox="0 0 640 210" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Comparison of R-Denoiser, S-Denoiser, and X-Denoiser on the same sentence">
+        <rect x="0" y="0" width="640" height="210" fill="#ffffff"/>
+        <!-- Row 1: R-Denoiser -->
+        <text x="12" y="26" font-family="system-ui, sans-serif" font-size="13" font-weight="700" fill="#111">R-Denoiser</text>
+        <text x="12" y="42" font-family="system-ui, sans-serif" font-size="11" fill="#555">short spans, low r</text>
+        <rect x="135" y="14" width="44" height="28" rx="4" fill="#111"/>
+        <text x="157" y="32" text-anchor="middle" font-family="monospace" font-size="12" font-weight="700" fill="#fff">[R]</text>
+        <rect x="187" y="14" width="68" height="28" rx="4" fill="#f4f4f4" stroke="#d0d0d0"/>
+        <text x="221" y="32" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" fill="#111">The cat</text>
+        <rect x="261" y="14" width="54" height="28" rx="4" fill="#e0e0e0" stroke="#111" stroke-dasharray="3,2"/>
+        <text x="288" y="32" text-anchor="middle" font-family="monospace" font-size="11" fill="#111">&lt;X&gt;</text>
+        <rect x="321" y="14" width="124" height="28" rx="4" fill="#f4f4f4" stroke="#d0d0d0"/>
+        <text x="383" y="32" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" fill="#111">on the warm mat</text>
+        <rect x="451" y="14" width="54" height="28" rx="4" fill="#e0e0e0" stroke="#111" stroke-dasharray="3,2"/>
+        <text x="478" y="32" text-anchor="middle" font-family="monospace" font-size="11" fill="#111">&lt;Y&gt;</text>
+        <rect x="511" y="14" width="115" height="28" rx="4" fill="#f4f4f4" stroke="#d0d0d0"/>
+        <text x="568" y="32" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" fill="#111">until sunset.</text>
+
+        <!-- Row 2: S-Denoiser -->
+        <text x="12" y="96" font-family="system-ui, sans-serif" font-size="13" font-weight="700" fill="#111">S-Denoiser</text>
+        <text x="12" y="112" font-family="system-ui, sans-serif" font-size="11" fill="#555">prefix -&gt; suffix</text>
+        <rect x="135" y="84" width="44" height="28" rx="4" fill="#111"/>
+        <text x="157" y="102" text-anchor="middle" font-family="monospace" font-size="12" font-weight="700" fill="#fff">[S]</text>
+        <rect x="187" y="84" width="230" height="28" rx="4" fill="#f4f4f4" stroke="#d0d0d0"/>
+        <text x="302" y="102" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" fill="#111">The cat quietly slept on the warm</text>
+        <rect x="423" y="84" width="203" height="28" rx="4" fill="#e0e0e0" stroke="#111" stroke-dasharray="3,2"/>
+        <text x="524" y="102" text-anchor="middle" font-family="monospace" font-size="11" fill="#111">&lt;X&gt; (generate suffix)</text>
+
+        <!-- Row 3: X-Denoiser -->
+        <text x="12" y="166" font-family="system-ui, sans-serif" font-size="13" font-weight="700" fill="#111">X-Denoiser</text>
+        <text x="12" y="182" font-family="system-ui, sans-serif" font-size="11" fill="#555">long spans / 50% r</text>
+        <rect x="135" y="154" width="44" height="28" rx="4" fill="#111"/>
+        <text x="157" y="172" text-anchor="middle" font-family="monospace" font-size="12" font-weight="700" fill="#fff">[X]</text>
+        <rect x="187" y="154" width="68" height="28" rx="4" fill="#f4f4f4" stroke="#d0d0d0"/>
+        <text x="221" y="172" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" fill="#111">The cat</text>
+        <rect x="261" y="154" width="210" height="28" rx="4" fill="#e0e0e0" stroke="#111" stroke-dasharray="3,2"/>
+        <text x="366" y="172" text-anchor="middle" font-family="monospace" font-size="11" fill="#111">&lt;X&gt; (large hidden span)</text>
+        <rect x="477" y="154" width="60" height="28" rx="4" fill="#f4f4f4" stroke="#d0d0d0"/>
+        <text x="507" y="172" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" fill="#111">until</text>
+        <rect x="543" y="154" width="83" height="28" rx="4" fill="#e0e0e0" stroke="#111" stroke-dasharray="3,2"/>
+        <text x="584" y="172" text-anchor="middle" font-family="monospace" font-size="11" fill="#111">&lt;Y&gt;</text>
+      </svg>
+      <div class="figure-caption">The same sentence corrupted under UL2's three denoisers. Shaded dashed blocks are masked out and predicted by the decoder.</div>
+    </div>
+
+    <div class="worked">
+      <p><strong>Worked Example (Expected Spans on a 100-Token Passage):</strong></p>
+      <p>
+        For a document of length <span class="term" data-term="sym-l">$L = 100$</span> tokens, the expected number of corrupted tokens is $L \cdot r$, and the expected number of separate masked spans is $\frac{L \cdot r}{\mu}$.<br>
+        1. <strong>R-Denoiser ($\mu = 4,\; r = 0.20$):</strong> $100 \times 0.20 = \mathbf{20}$ masked tokens split across $\frac{20}{4} = \mathbf{5}$ short blanks.<br>
+        2. <strong>X-Denoiser ($\mu = 25,\; r = 0.50$):</strong> $100 \times 0.50 = \mathbf{50}$ masked tokens split across just $\frac{50}{25} = \mathbf{2}$ huge gaps.<br>
+        3. <strong>S-Denoiser ($r = 0.25$):</strong> Always $\mathbf{1}$ single span at the end—75 prefix tokens visible, 25 suffix tokens generated left-to-right.
+      </p>
+    </div>
+
+    <details class="mcq-box" data-correct="B" data-topic="Check 1: Expected Masked Spans">
+      <p>Suppose you apply an <span class="term" data-term="x-denoiser">X-Denoiser</span> with corruption rate <span class="term" data-term="sym-r">$r = 0.50$</span> and average span length <span class="term" data-term="sym-mu">$\mu = 16$</span> to a passage of $L = 64$ tokens. How many corrupted tokens and how many separate spans do you expect?</p>
+      <label class="mcq-option" data-explain="16 corrupted tokens would be r = 0.25, not r = 0.50.">16 corrupted tokens across 1 span.</label>
+      <label class="mcq-option" data-explain="Correct. 64 * 0.50 = 32 corrupted tokens, and 32 / 16 = 2 separate spans.">32 corrupted tokens across 2 spans.</label>
+      <label class="mcq-option" data-explain="8 spans of length 16 would require 128 corrupted tokens, which is twice the length of the passage.">32 corrupted tokens across 8 spans.</label>
+    </details>
+
+    <h2>2. Mode Switching: Telling the Model Which Hat to Wear</h2>
+    <p>
+      Here is the catch with mixing three objectives in the same training batch: the model can get confused about what kind of output you want. If you hand it a prompt with a missing blank at the end, should it fill in two words (like R) or write three paragraphs (like S)?
+    </p>
+    <p>
+      UL2 solves this with <span class="term" data-term="mode-switching">mode switching</span>. During pre-training, every training example starts with one extra token indicating which denoiser created it: <code>[R]</code>, <code>[S]</code>, or <code>[X]</code> (in the later <span class="term" data-term="flan-ul2">Flan-UL2</span> release, these were renamed to the more intuitive tags <code>[NLU]</code>, <code>[NLG]</code>, and <code>[S2S]</code>).
+    </p>
+    <p>
+      That single token acts like a learned routing switch. During pre-training, it keeps the gradients from different objectives from fighting over the same default behavior. At inference or fine-tuning time, you simply prepend the mode token that matches your downstream job: <code>[R]</code> for classification or short-answer QA, <code>[S]</code> for open-ended generation and few-shot prompting, and <code>[X]</code> for long summarization or chain-of-thought reasoning.
+    </p>
+
+    <details class="mcq-box" data-correct="A" data-topic="Check 2: Picking the Right Mode Token">
+      <p>You have a pre-trained UL2 checkpoint and want to evaluate it on 5-shot open-ended story completion without any fine-tuning. Which <span class="term" data-term="mode-switching">mode token</span> should you prepend to the prompt, and why?</p>
+      <label class="mcq-option" data-explain="Correct. [S] activates the Sequential (prefix-to-suffix) mode, matching left-to-right continuation from a prompt."><code>[S]</code>, because the S-Denoiser trained the model to read a visible prefix and generate a coherent left-to-right continuation.</label>
+      <label class="mcq-option" data-explain="[R] biases the model toward short fill-in-the-blank spans of 3 to 8 tokens, not open-ended continuations."><code>[R]</code>, because short span corruption uses bidirectional attention over the whole prompt.</label>
+      <label class="mcq-option" data-explain="Omitting the mode token leaves the model without the conditioning cue it saw on 100% of pre-training examples.">No mode token, because mode tokens are only used during fine-tuning.</label>
+    </details>
+
+    <h2>3. Separating the Objective From the Architecture</h2>
+    <p>
+      One of the most practical results in the UL2 paper is that the Mixture-of-Denoisers is <span class="term" data-term="arch-agnostic">architecture-agnostic</span>. You can run it on a <span class="term" data-term="encoder-decoder">T5-style encoder-decoder</span> or on a <span class="term" data-term="decoder-only">decoder-only</span> model (using bidirectional attention on the prefix and causal attention on the target).
+    </p>
+    <p>
+      In the original 20B-parameter UL2 experiments, the encoder-decoder version beat both T5 and GPT-3 across a wide spread of fine-tuned and few-shot benchmarks—even outperforming 175B GPT-3 on zero-shot SuperGLUE. The authors also found that mixing S-Denoisers for roughly 50% of training steps (with R and X splitting the rest) gave the best all-around balance.
+    </p>
+    <p>
+      Why didn't every frontier LLM switch to encoder-decoder UL2 afterward? Mostly systems engineering. Encoder-decoder models carry roughly twice as many weights per active FLOP as decoder-only models, and managing separate encoder and cross-attention <span class="term" data-term="kv-cache">KV caches</span> complicates serving and multi-turn chat. Still, UL2's core lesson stuck: modern decoder-only models routinely mix causal next-token prediction with <span class="term" data-term="fim">Fill-in-the-Middle (FIM)</span> and prefix objectives rather than betting everything on a single corruption pattern.
+    </p>
+
+    <details class="mcq-box" data-correct="C" data-topic="Check 3: Why R-Denoiser Alone Struggles at Prompting">
+      <p>Why does a model trained strictly with an <span class="term" data-term="r-denoiser">R-Denoiser</span> (like standard T5) underperform UL2 on zero-shot and few-shot prompting?</p>
+      <label class="mcq-option" data-explain="T5's decoder still uses causal attention and can generate tokens one by one.">Because R-Denoiser models have no decoder and cannot generate text at all.</label>
+      <label class="mcq-option" data-explain="R-Denoiser actually uses a low corruption rate (15%), not 50%.">Because R-Denoiser hides 50% of the text, destroying local grammar.</label>
+      <label class="mcq-option" data-explain="Correct. R-Denoiser only ever practices filling in short 3-to-8-token blanks surrounded by context, so it rarely practices generating long, coherent continuations from a prompt.">Because it only practices filling in short blanks surrounded by context, never generating long coherent continuations from an open-ended prefix.</label>
+    </details>
+
+    <h2>4. Comparing Pre-Training Objectives</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Objective</th>
+            <th>Corruption Pattern</th>
+            <th>Strengths</th>
+            <th>Tradeoff / Failure Mode</th>
+            <th>When to Use</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Causal LM (GPT)</strong></td>
+            <td>Predict every next token left-to-right</td>
+            <td>Simple serving, strong generation and few-shot prompting</td>
+            <td>Unidirectional context only; weaker on pure classification without prompting tricks</td>
+            <td>General chat, code generation, and large-scale decoder-only LLMs</td>
+          </tr>
+          <tr>
+            <td><strong><span class="term" data-term="span-corruption">Span Corruption</span> (T5 / R-only)</strong></td>
+            <td>Short spans ($\mu \approx 3$), low $r = 0.15$</td>
+            <td>Strong bidirectional representation for NLU and fine-tuning</td>
+            <td>Poor zero-shot generation; expects short sentinel-wrapped targets</td>
+            <td>Dedicated fine-tuned classifiers, extractors, and rerankers</td>
+          </tr>
+          <tr>
+            <td><strong><span class="term" data-term="prefix-lm">Prefix LM</span> (S-only)</strong></td>
+            <td>Bidirectional prefix, causal suffix ($1$ span)</td>
+            <td>Bidirectional prompt reading + clean left-to-right output</td>
+            <td>Less dense supervision per token than R/X; weaker on fine-grained NLU</td>
+            <td>Summarization, translation, and prompt-conditioned generation</td>
+          </tr>
+          <tr>
+            <td><strong><span class="term" data-term="ul2">UL2</span> (R + S + X + Modes)</strong></td>
+            <td>Mixture of short, sequential, and extreme spans with mode tags</td>
+            <td>Single checkpoint excels at NLU, NLG, and chain-of-thought reasoning</td>
+            <td>Must tune mixture ratios; encoder-decoder variant adds serving complexity</td>
+            <td>Multi-purpose foundation models needing both strong NLU and generation</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="score-bar"></div>
+
+    <div class="interactive-card" id="spaced-widget"></div>
+  </main>
+
+  <script>
+    var GLOSSARY = {
+      'ul2': {
+        title: 'UL2 (Unifying Language Learning Paradigms)',
+        body: 'A pre-training framework (Tay et al., 2022) that unifies BERT/T5-style span corruption and GPT-style causal modeling inside one model using a <span class="term" data-term="mod">Mixture-of-Denoisers</span> and <span class="term" data-term="mode-switching">mode switching</span>.'
+      },
+      'mod': {
+        title: 'Mixture-of-Denoisers (MoD)',
+        body: 'Training a single model on a weighted mix of three denoising objectives—<span class="term" data-term="r-denoiser">R</span>, <span class="term" data-term="s-denoiser">S</span>, and <span class="term" data-term="x-denoiser">X</span>—sampled across each batch.'
+      },
+      'sym-mu': {
+        title: 'Mean Span Length ($\\mu$)',
+        body: 'Average number of consecutive tokens hidden in a single masked span. Small $\\mu$ ($3$–$8$) tests local context; large $\\mu$ ($12$–$32$) forces long-range generation.'
+      },
+      'sym-r': {
+        title: 'Corruption Rate ($r$)',
+        body: 'Fraction of tokens in the input sequence that are masked out and moved to the target (e.g., $r = 0.15$ hides 15% of the document; $r = 0.50$ hides half).'
+      },
+      'sym-l': {
+        title: 'Document Length ($L$)',
+        body: 'Total number of tokens in the uncorrupted training passage. Expected masked tokens $= L \\cdot r$; expected number of spans $= (L \\cdot r) / \\mu$.'
+      },
+      'sentinel': {
+        title: 'Sentinel Token',
+        body: 'A special placeholder token (like <code>&lt;X&gt;</code>, <code>&lt;Y&gt;</code>, or <code>&lt;extra_id_0&gt;</code>) inserted where a span was removed so the decoder knows which missing span to generate next.'
+      },
+      'span-corruption': {
+        title: 'Span Corruption',
+        body: 'T5-style denoising where contiguous spans of tokens are replaced by single <span class="term" data-term="sentinel">sentinel tokens</span> and reconstructed in order by the decoder.'
+      },
+      'r-denoiser': {
+        title: 'R-Denoiser (Regular Denoiser)',
+        body: 'Short spans ($\\mu \\in \\{3, 8\\}$) and low corruption ($r = 0.15$). Matches standard T5 span corruption and builds strong bidirectional language understanding.'
+      },
+      's-denoiser': {
+        title: 'S-Denoiser (Sequential Denoiser)',
+        body: 'Splits a passage into a visible prefix and a single contiguous suffix ($r \\approx 0.25$) generated left-to-right. Equivalent to <span class="term" data-term="prefix-lm">Prefix LM</span>.'
+      },
+      'x-denoiser': {
+        title: 'X-Denoiser (Extreme Denoiser)',
+        body: 'Uses long spans ($\\mu \\in \\{12, 32\\}$) and/or high corruption ($r = 0.50$) so the model must reconstruct huge missing chunks from sparse context.'
+      },
+      'prefix-lm': {
+        title: 'Prefix Language Modeling',
+        body: 'A hybrid objective where tokens in the prefix attend bidirectionally to each other, while tokens in the suffix are predicted causally from left to right.'
+      },
+      'mode-switching': {
+        title: 'Mode Switching',
+        body: 'Prepending a special paradigm token (<code>[R]</code>, <code>[S]</code>, or <code>[X]</code>) to every input during pre-training so you can steer the model\'s behavior at inference or fine-tuning time.'
+      },
+      'flan-ul2': {
+        title: 'Flan-UL2',
+        body: 'An instruction-tuned 20B UL2 checkpoint released by Google that extended context length to 2048 tokens and renamed the mode tokens to <code>[NLU]</code>, <code>[NLG]</code>, and <code>[S2S]</code>.'
+      },
+      'arch-agnostic': {
+        title: 'Architecture-Agnostic Objective',
+        body: 'A training objective that does not require a specific Transformer layout—UL2 works on both <span class="term" data-term="encoder-decoder">encoder-decoder</span> and <span class="term" data-term="decoder-only">decoder-only</span> models.'
+      },
+      'encoder-decoder': {
+        title: 'Encoder-Decoder Transformer',
+        body: 'Two-stack architecture (like T5) where a bidirectional encoder reads the input and a causal decoder generates the output via cross-attention.'
+      },
+      'decoder-only': {
+        title: 'Decoder-Only Transformer',
+        body: 'Single-stack architecture (like GPT or Llama) where one set of layers handles both reading the prompt and generating the continuation.'
+      },
+      'kv-cache': {
+        title: 'KV Cache',
+        body: 'Cached Key and Value tensors from earlier tokens stored in GPU memory during autoregressive generation so the model does not recompute past attention states at every step.'
+      },
+      'fim': {
+        title: 'Fill-in-the-Middle (FIM)',
+        body: 'A decoder-only training trick that rearranges a document into prefix + suffix + middle so a causal model learns to infill missing code or text.'
+      }
+    };
+
+    var SPACED_CARDS = [
+      {
+        q: 'What are the three denoisers in UL2\'s Mixture-of-Denoisers, and how do their span length ($\\mu$) and corruption rate ($r$) differ?',
+        a: '<strong>R-Denoiser</strong> (Regular): short spans ($\\mu \\in \\{3,8\\}$), low corruption ($r=0.15$) for local NLU. <strong>S-Denoiser</strong> (Sequential): one prefix-to-suffix split ($r \\approx 0.25$) for causal generation. <strong>X-Denoiser</strong> (Extreme): long spans ($\\mu \\in \\{12,32\\}$) or high corruption ($r=0.50$) to bridge understanding and long-form generation.'
+      },
+      {
+        q: 'What is the purpose of UL2\'s mode-switching tokens (<code>[R]</code>, <code>[S]</code>, <code>[X]</code>)?',
+        a: 'They tell the model which denoising objective created the example during pre-training so objectives do not conflict, and they let you select the matching behavior (NLU, open-ended generation, or long reconstruction) at inference or fine-tuning time.'
+      },
+      {
+        q: 'For a passage of length $L$ with corruption rate $r$ and mean span length $\\mu$, what are the expected number of corrupted tokens and masked spans?',
+        a: 'Expected corrupted tokens $= L \\cdot r$, and expected number of separate masked spans $= (L \\cdot r) / \\mu$.'
+      },
+      {
+        q: 'Why did UL2 include the X-Denoiser instead of just mixing R-Denoiser and S-Denoiser?',
+        a: 'R only practices short local blanks and S only practices end-of-sequence continuation. X hides large chunks (up to 50% of the text), forcing the model to combine bidirectional global reasoning with long-span generation.'
+      },
+      {
+        q: 'If encoder-decoder UL2 beat GPT-3 on several benchmarks, why did most modern frontier LLMs remain decoder-only?',
+        a: 'Encoder-decoder models require roughly $2\\times$ the parameters per active FLOP and complicate KV-cache serving for multi-turn chat, whereas decoder-only models are simpler to scale and can still adopt mixed objectives like FIM.'
+      }
+    ];
+  </script>
+</body>
+</html>

@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>LLM Quantization</title>
+
+  <link rel="stylesheet" href="katex/katex.min.css" onerror="this.onerror=null;this.href='https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css';">
+  <script defer src="katex/katex.min.js" onerror="this.onerror=null;this.src='https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js';"></script>
+  <script defer src="katex/contrib/auto-render.min.js" onerror="this.onerror=null;this.src='https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js';"></script>
+  <link rel="stylesheet" href="common.css">
+  <script src="common.js"></script>
+</head>
+<body>
+  <main>
+    <h1>LLM Quantization: Shrinking Weights Without Wrecking Accuracy</h1>
+
+    <p>
+      A 70-billion-parameter language model stored in standard 16-bit floating point (<span class="term" data-term="fp16">FP16/BF16</span>) takes 140 GB of GPU memory just to hold its weights—before you even allocate a single byte for the <span class="term" data-term="kv-cache">KV cache</span>. That won't fit on a single 80 GB datacenter GPU, let alone a laptop.
+    </p>
+    <p>
+      Even if you have enough memory, there is a second problem during chat generation. Generating one token at a time barely exercises a GPU's math cores; the chip spends most of its time waiting to haul all 140 GB of weights from <span class="term" data-term="mem-bound">VRAM into the compute units</span>.
+    </p>
+    <p>
+      <strong>Quantization</strong> attacks both bottlenecks at once by rounding 16-bit floating-point numbers onto a much smaller grid of 8-bit or 4-bit integers. Cutting each weight from 16 bits to 4 bits shrinks the model by roughly $4\times$—fitting a 70B model onto a single GPU and speeding up token generation by up to $3\text{–}4\times$ because there are $4\times$ fewer bytes to move.
+    </p>
+
+    <h2>1. Mapping Floats to Integers: Scale and Zero-Point</h2>
+    <p>
+      At its core, uniform quantization is just dividing by a step size (<span class="term" data-term="sym-s">scale $s$</span>) and rounding to the nearest integer. In <span class="term" data-term="sym-quant"><strong>symmetric quantization</strong></span>, zero in floating point maps directly to integer $0$. For a signed <span class="term" data-term="sym-b">$b$-bit</span> integer grid with max magnitude $q_{\max} = 2^{b-1} - 1$ (so $q_{\max} = 7$ for 4-bit, or $127$ for 8-bit), we pick $s$ from the largest absolute weight in the tensor:
+    </p>
+
+    <div class="math-block">
+      $$s = \frac{\max(|w|)}{q_{\max}}, \qquad q = \text{clip}\!\left(\text{round}\!\left(\frac{w}{s}\right),\; -q_{\max},\; q_{\max}\right), \qquad \hat{w} = s \cdot q$$
+    </div>
+
+    <p>
+      When you multiply the stored integer $q$ back by $s$, you get the dequantized approximation <span class="term" data-term="sym-what">$\hat{w}$</span>. The gap $|w - \hat{w}|$ is the <span class="term" data-term="quant-error">quantization error</span>—at most $\frac{s}{2}$ for any value inside the range.
+    </p>
+    <p>
+      What if your numbers aren't centered around zero (for instance, ReLU activations sitting strictly in $[0, 6]$)? Symmetric quantization would waste the entire negative half of the integer grid. <span class="term" data-term="asym-quant"><strong>Asymmetric (affine) quantization</strong></span> fixes this by adding an integer <span class="term" data-term="zero-point">zero-point $z$</span> so the grid tightly wraps $[\min(w), \max(w)]$: $q = \text{round}(w / s) + z$.
+    </p>
+
+    <div class="worked">
+      <p><strong>Worked Example (4-Bit Symmetric Quantization, $q \in [-7, 7]$):</strong></p>
+      <p>
+        Suppose a small weight vector is $w = [-3.5,\; 1.2,\; 2.8,\; 3.5]$.<br>
+        1. <strong>Find scale $s$:</strong> $\max(|w|) = 3.5$, and for signed 4-bit $q_{\max} = 7$, so $s = \frac{3.5}{7} = \mathbf{0.5}$.<br>
+        2. <strong>Quantize ($q = \text{round}(w / 0.5)$):</strong> Dividing by $0.5$ doubles each entry to $[-7.0,\; 2.4,\; 5.6,\; 7.0]$, which rounds to integers $q = \mathbf{[-7,\; 2,\; 6,\; 7]}$.<br>
+        3. <strong>Dequantize ($\hat{w} = 0.5 \cdot q$):</strong> Multiplying back by $0.5$ gives $\hat{w} = \mathbf{[-3.5,\; 1.0,\; 3.0,\; 3.5]}$. Every weight is within $0.2$ of its original value—at $4\times$ smaller storage.
+      </p>
+    </div>
+
+    <details class="mcq-box" data-correct="B" data-topic="Check 1: Symmetric Quantization Math">
+      <p>Using 4-bit symmetric quantization ($q_{\max} = 7$), a weight block has $\max(|w|) = 1.75$, giving scale <span class="term" data-term="sym-s">$s = 0.25$</span>. What are the quantized integer $q$ and dequantized value <span class="term" data-term="sym-what">$\hat{w}$</span> for a weight $w = 0.65$?</p>
+      <label class="mcq-option" data-explain="0.65 / 0.25 = 2.6, which rounds to 3, not 2.">$q = 2$, $\hat{w} = 0.50$ (error $0.15$).</label>
+      <label class="mcq-option" data-explain="Correct. 0.65 / 0.25 = 2.6, which rounds to q = 3. Dequantizing gives 3 * 0.25 = 0.75 (error 0.10, well within s/2 = 0.125).">$q = 3$, $\hat{w} = 0.75$ (error $0.10$).</label>
+      <label class="mcq-option" data-explain="0.65 / 0.25 = 2.6, not 4.">$q = 4$, $\hat{w} = 1.00$ (error $0.35$).</label>
+    </details>
+
+    <h2>2. The Outlier Trap and Group-Wise Scaling</h2>
+    <p>
+      Here is the catch with naive quantization: a single outlier ruins the entire grid. Suppose 99% of the weights in a layer sit neatly in $[-1, 1]$, and one lone outlier sits at $14.0$. Under per-tensor 4-bit symmetric quantization ($q_{\max} = 7$), that single outlier forces the scale up to $s = \frac{14}{7} = 2.0$. Now every normal weight between $-1$ and $+1$ divides to $[-0.5, 0.5]$ and rounds straight to $0$. The layer goes completely brain-dead.
+    </p>
+
+    <div class="figure-box">
+      <svg viewBox="0 0 640 165" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Per-tensor quantization stretched by an outlier versus group-wise quantization with tight local scales">
+        <rect x="0" y="0" width="640" height="165" fill="#ffffff"/>
+        <!-- Top: Per-tensor with outlier -->
+        <text x="16" y="24" font-family="system-ui, sans-serif" font-size="13" font-weight="700" fill="#111">Per-Tensor (1 outlier stretches scale s = 2.0)</text>
+        <line x1="30" y1="54" x2="600" y2="54" stroke="#999" stroke-width="1.5"/>
+        <!-- Normal weight cluster near 0 (x=315) -->
+        <rect x="296" y="42" width="38" height="24" rx="4" fill="#eaeaea" stroke="#555"/>
+        <text x="315" y="79" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" fill="#444">99% of weights [-1, 1] -&gt; all round to 0</text>
+        <!-- Sparse quantization ticks -->
+        <line x1="65" y1="48" x2="65" y2="60" stroke="#111" stroke-width="2"/>
+        <line x1="148" y1="48" x2="148" y2="60" stroke="#111" stroke-width="2"/>
+        <line x1="231" y1="48" x2="231" y2="60" stroke="#111" stroke-width="2"/>
+        <line x1="315" y1="46" x2="315" y2="62" stroke="#111" stroke-width="2.5"/>
+        <line x1="398" y1="48" x2="398" y2="60" stroke="#111" stroke-width="2"/>
+        <line x1="481" y1="48" x2="481" y2="60" stroke="#111" stroke-width="2"/>
+        <line x1="565" y1="48" x2="565" y2="60" stroke="#111" stroke-width="2"/>
+        <!-- Outlier dot -->
+        <circle cx="565" cy="54" r="5" fill="#111"/>
+        <text x="565" y="40" text-anchor="middle" font-family="monospace" font-size="11" font-weight="700" fill="#111">outlier (14)</text>
+
+        <!-- Bottom: Group-wise -->
+        <text x="16" y="114" font-family="system-ui, sans-serif" font-size="13" font-weight="700" fill="#111">Group-Wise (normal group gets its own tight scale s = 0.14)</text>
+        <line x1="150" y1="140" x2="480" y2="140" stroke="#999" stroke-width="1.5"/>
+        <rect x="170" y="128" width="290" height="24" rx="4" fill="#f4f4f4" stroke="#bbb"/>
+        <!-- Dense ticks inside [-1, 1] -->
+        <line x1="175" y1="133" x2="175" y2="147" stroke="#111" stroke-width="1.8"/>
+        <line x1="203" y1="133" x2="203" y2="147" stroke="#111" stroke-width="1.8"/>
+        <line x1="231" y1="133" x2="231" y2="147" stroke="#111" stroke-width="1.8"/>
+        <line x1="259" y1="133" x2="259" y2="147" stroke="#111" stroke-width="1.8"/>
+        <line x1="287" y1="133" x2="287" y2="147" stroke="#111" stroke-width="1.8"/>
+        <line x1="315" y1="131" x2="315" y2="149" stroke="#111" stroke-width="2.5"/>
+        <line x1="343" y1="133" x2="343" y2="147" stroke="#111" stroke-width="1.8"/>
+        <line x1="371" y1="133" x2="371" y2="147" stroke="#111" stroke-width="1.8"/>
+        <line x1="399" y1="133" x2="399" y2="147" stroke="#111" stroke-width="1.8"/>
+        <line x1="427" y1="133" x2="427" y2="147" stroke="#111" stroke-width="1.8"/>
+        <line x1="455" y1="133" x2="455" y2="147" stroke="#111" stroke-width="1.8"/>
+        <text x="140" y="144" text-anchor="end" font-family="monospace" font-size="11" fill="#555">-1.0</text>
+        <text x="490" y="144" text-anchor="start" font-family="monospace" font-size="11" fill="#555">+1.0</text>
+      </svg>
+      <div class="figure-caption">Isolating outliers into small groups (e.g., 128 weights per scale) keeps the quantization grid dense for normal weights.</div>
+    </div>
+
+    <p>
+      The cure is finer <span class="term" data-term="group-wise"><strong>group-wise quantization</strong></span>. Instead of sharing one scale $s$ across an entire million-weight matrix, you slice each row into small groups of $g = 64$ or $g = 128$ weights and give each group its own FP16 scale. An outlier now only stretches its own tiny 128-weight neighborhood, while the other 99.9% of groups keep razor-sharp resolution. And the storage overhead is tiny: one 16-bit scale shared across 128 weights costs just $\frac{16}{128} = 0.125$ extra bits per weight.
+    </p>
+    <p>
+      A similar outlier problem shows up if you also quantize <em>activations</em> ($X$): Transformer activations develop massive spikes in a few fixed channels. <span class="term" data-term="smoothquant"><strong>SmoothQuant</strong></span> handles this by dividing the spiky activation channels by a smoothing vector $m$ and multiplying the matching weight rows by $m$—leaving the product $(X \cdot \text{diag}(m)^{-1})(\text{diag}(m) \cdot W)$ mathematically identical, while shifting the outlier burden onto the easier-to-quantize weights.
+    </p>
+
+    <details class="mcq-box" data-correct="A" data-topic="Check 2: Group-Wise Overhead Mental Math">
+      <p>You quantize a model's weights to 4 bits using <span class="term" data-term="group-wise">group-wise symmetric quantization</span> with group size $g = 32$ and one 16-bit floating-point scale per group. What is the true average memory cost in bits per weight?</p>
+      <label class="mcq-option" data-explain="Correct. Each group stores 32 * 4 bits for weights plus 16 bits for the scale, so 4 + 16/32 = 4 + 0.5 = 4.5 bits per weight.">$4.5$ bits per weight ($4$ bits + $\frac{16}{32}$ bits of scale overhead).</label>
+      <label class="mcq-option" data-explain="The 16-bit scale is shared across all 32 weights in the group, not stored per weight.">$20.0$ bits per weight ($4 + 16$).</label>
+      <label class="mcq-option" data-explain="16 / 32 = 0.5, not 0.125 (0.125 is the overhead for g = 128).">$4.125$ bits per weight.</label>
+    </details>
+
+    <h2>3. PTQ vs. QAT — and Modern 4-Bit Recipes</h2>
+    <p>
+      Most LLM quantization today is <span class="term" data-term="ptq"><strong>Post-Training Quantization (PTQ)</strong></span>: take an already-trained checkpoint, run a tiny calibration dataset (a few hundred sentences) through it to measure weight and activation statistics, and round the weights in minutes. If you want to push down to 2 bits or 1.58 bits without losing quality, you need <span class="term" data-term="qat"><strong>Quantization-Aware Training (QAT)</strong></span>, which simulates rounding inside the forward pass during training and uses a <span class="term" data-term="ste">Straight-Through Estimator (STE)</span> to pass gradients past the flat <code>round()</code> step.
+    </p>
+    <p>
+      Inside PTQ, there are two main deployment regimes. <span class="term" data-term="w4a16"><strong>Weight-only quantization (W4A16)</strong></span> stores weights in 4 bits and dequantizes them on the fly to FP16 right before multiplying—ideal for memory-bandwidth-bound token generation. <span class="term" data-term="w8a8"><strong>Weight-and-activation quantization (W8A8 or FP8)</strong></span> keeps both inputs in 8 bits so the GPU can run faster 8-bit Tensor Core instructions—ideal for compute-bound prompt prefill and large batches.
+    </p>
+    <p>
+      Three 4-bit PTQ ideas dominate practice: <span class="term" data-term="gptq"><strong>GPTQ</strong></span> quantizes weights column by column and tweaks the remaining unquantized weights to cancel out the rounding error. <span class="term" data-term="awq"><strong>AWQ</strong></span> notices that only ~1% of weight channels get multiplied by large activations, so it scales those salient channels up before rounding to protect them. And <span class="term" data-term="nf4"><strong>NF4</strong></span> (used in QLoRA) replaces evenly spaced integer ticks with the 16 quantiles of a bell curve, giving finer precision near zero where most neural network weights actually live.
+    </p>
+
+    <details class="mcq-box" data-correct="C" data-topic="Check 3: W4A16 vs. W8A8/FP8">
+      <p>Why does <span class="term" data-term="w4a16">W4A16</span> (4-bit weights dequantized on the fly to FP16) significantly speed up single-user chat generation, even though the actual matrix multiplication still runs in FP16?</p>
+      <label class="mcq-option" data-explain="W4A16 still executes the matrix multiply in FP16, not on INT4 Tensor Cores.">Because GPUs have 4-bit Tensor Cores that run 4x faster than FP16.</label>
+      <label class="mcq-option" data-explain="Quantizing weights does not shorten the prompt or reduce the number of tokens generated.">Because W4A16 reduces the number of tokens the model needs to generate.</label>
+      <label class="mcq-option" data-explain="Correct. Single-user autoregressive decoding is memory-bandwidth bound, so reading 4x fewer bytes of weights from VRAM directly translates into much faster token generation.">Because single-user decoding is memory-bandwidth bound—loading $4\times$ fewer bytes of weights from VRAM removes the main bottleneck.</label>
+    </details>
+
+    <h2>4. Comparing Quantization Methods</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Method</th>
+            <th>Format</th>
+            <th>Key Trick</th>
+            <th>Tradeoff / Failure Mode</th>
+            <th>When to Use</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong><span class="term" data-term="w8a8">W8A8 / SmoothQuant / FP8</span></strong></td>
+            <td>8-bit W, 8-bit A</td>
+            <td>Migrates activation spikes into weights (or uses FP8 exponent range)</td>
+            <td>Only $2\times$ memory savings; sensitive to activation outliers without smoothing</td>
+            <td>High-throughput datacenter serving (compute-bound prefill + large batches)</td>
+          </tr>
+          <tr>
+            <td><strong><span class="term" data-term="gptq">GPTQ</span> (<span class="term" data-term="w4a16">W4A16</span>)</strong></td>
+            <td>4-bit W, 16-bit A</td>
+            <td>Compensates rounding error using second-order Hessian updates</td>
+            <td>Can overfit slightly to the calibration set; slower to quantize</td>
+            <td>Memory-bound local or single-GPU inference at 4 bits</td>
+          </tr>
+          <tr>
+            <td><strong><span class="term" data-term="awq">AWQ</span> (<span class="term" data-term="w4a16">W4A16</span>)</strong></td>
+            <td>4-bit W, 16-bit A</td>
+            <td>Scales up the ~1% of weight channels tied to large activations</td>
+            <td>Still dequantizes to FP16 for math (limited gain at huge batch sizes)</td>
+            <td>Fast, generalizable 4-bit serving with minimal accuracy drop</td>
+          </tr>
+          <tr>
+            <td><strong><span class="term" data-term="nf4">NF4</span> (QLoRA)</strong></td>
+            <td>4-bit NormalFloat</td>
+            <td>Places 16 bins at Gaussian quantiles + double quantization of scales</td>
+            <td>Lookup-table dequantization is slightly slower than integer math for serving</td>
+            <td>Fine-tuning large models on consumer GPUs with frozen base weights</td>
+          </tr>
+          <tr>
+            <td><strong><span class="term" data-term="qat">QAT</span> (<span class="term" data-term="ste">STE</span>)</strong></td>
+            <td>2-bit to 4-bit</td>
+            <td>Trains weights to adapt to simulated rounding noise</td>
+            <td>Expensive—requires substantial training compute and data</td>
+            <td>Ultra-low-bit models (2-bit / ternary) where PTQ collapses</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="score-bar"></div>
+
+    <div class="interactive-card" id="spaced-widget"></div>
+  </main>
+
+  <script>
+    var GLOSSARY = {
+      'fp16': {
+        title: 'FP16 / BF16 (16-Bit Floating Point)',
+        body: 'Standard 2-byte-per-parameter format for training and serving LLMs. A 70B model in FP16/BF16 requires $\\approx 140\\text{ GB}$ of VRAM for weights alone.'
+      },
+      'kv-cache': {
+        title: 'KV Cache',
+        body: 'Cached Key and Value tensors from prior tokens stored in GPU memory during generation. Grows linearly with context length and batch size.'
+      },
+      'mem-bound': {
+        title: 'Memory-Bandwidth Bound',
+        body: 'A regime (like single-user LLM decoding) where the GPU compute cores sit idle waiting for weights to travel from VRAM into on-chip registers.'
+      },
+      'sym-s': {
+        title: 'Scale Factor ($s$)',
+        body: 'The floating-point step size between adjacent integer ticks on the quantization grid. Smaller $s$ means higher precision and lower rounding error.'
+      },
+      'sym-b': {
+        title: 'Bit-Width ($b$)',
+        body: 'Number of bits used to store each quantized value (e.g., $b = 8$ gives 256 levels; $b = 4$ gives 16 levels).'
+      },
+      'sym-quant': {
+        title: 'Symmetric Quantization',
+        body: 'Uniform quantization centered at zero ($z = 0$): $q = \\text{round}(w/s)$ and $\\hat{w} = s \\cdot q$. Fast to dequantize because there is no zero-point subtraction.'
+      },
+      'asym-quant': {
+        title: 'Asymmetric (Affine) Quantization',
+        body: 'Uniform quantization with a non-zero <span class="term" data-term="zero-point">zero-point $z$</span> so skewed ranges (like non-negative ReLU activations) use all $2^b$ integer bins.'
+      },
+      'zero-point': {
+        title: 'Zero-Point ($z$)',
+        body: 'An integer offset in asymmetric quantization representing which integer bin corresponds to floating-point $0.0$.'
+      },
+      'sym-what': {
+        title: 'Dequantized Weight ($\\hat{w}$)',
+        body: 'The floating-point approximation recovered from the quantized integer $q$ via $\\hat{w} = s \\cdot q$ (or $s \\cdot (q - z)$).'
+      },
+      'quant-error': {
+        title: 'Quantization Error ($|w - \\hat{w}|$)',
+        body: 'The rounding discrepancy introduced by snapping a continuous weight to the nearest grid tick. Bounded by $s/2$ for values inside the clipping range.'
+      },
+      'group-wise': {
+        title: 'Group-Wise Quantization',
+        body: 'Assigning a separate scale $s$ to every small block of $g$ consecutive weights (typically $g = 64$ or $128$) so outliers cannot stretch the scale for the rest of the tensor.'
+      },
+      'smoothquant': {
+        title: 'SmoothQuant',
+        body: 'A W8A8 technique that divides spiky activation channels by a factor $m$ and multiplies the corresponding weight rows by $m$, keeping the product unchanged while making activations easy to quantize.'
+      },
+      'ptq': {
+        title: 'Post-Training Quantization (PTQ)',
+        body: 'Quantizing an already-trained model using only a small calibration set (no gradient updates or retraining).'
+      },
+      'qat': {
+        title: 'Quantization-Aware Training (QAT)',
+        body: 'Inserting fake-quantize (round + dequantize) nodes during training so the model learns weights that remain accurate after low-bit rounding.'
+      },
+      'ste': {
+        title: 'Straight-Through Estimator (STE)',
+        body: 'A backpropagation trick for QAT that replaces the zero derivative of <code>round()</code> with $1$ inside the clipping range so gradients can still flow into the weights.'
+      },
+      'w4a16': {
+        title: 'W4A16 (Weight-Only 4-Bit)',
+        body: 'Storing weights in 4 bits and dequantizing them to FP16 on the fly during matrix multiplication. Maximizes memory-bandwidth speedups during decoding.'
+      },
+      'w8a8': {
+        title: 'W8A8 / FP8',
+        body: 'Quantizing both weights and activations to 8 bits (INT8 or FP8) so matrix multiplications execute directly on faster 8-bit Tensor Cores.'
+      },
+      'gptq': {
+        title: 'GPTQ',
+        body: 'A 4-bit PTQ algorithm that quantizes weights sequentially and updates remaining unquantized weights using approximate second-order (Hessian) information to offset rounding error.'
+      },
+      'awq': {
+        title: 'AWQ (Activation-Aware Weight Quantization)',
+        body: 'A 4-bit PTQ method that identifies the ~1% of salient weight channels multiplied by large activations and scales them up before rounding to preserve accuracy.'
+      },
+      'nf4': {
+        title: 'NF4 (4-Bit NormalFloat)',
+        body: 'An information-theoretically optimal 4-bit data type for zero-mean Gaussian weights (used in QLoRA) that spaces its 16 bins at equal-probability quantiles of a normal distribution.'
+      }
+    };
+
+    var SPACED_CARDS = [
+      {
+        q: 'Why does a single large outlier weight ruin per-tensor 4-bit symmetric quantization, and how does group-wise quantization fix it?',
+        a: 'Per-tensor scaling sets $s = \\max(|w|)/7$, so one huge outlier stretches $s$ and collapses 99% of normal weights onto $0$. Group-wise quantization assigns a separate scale to every small block (e.g., $g=128$ weights), confining the outlier\'s impact to its own block for only $16/128 = 0.125$ extra bits/weight.'
+      },
+      {
+        q: 'What is the difference between W4A16 and W8A8/FP8 quantization, and which bottleneck does each target?',
+        a: '<strong>W4A16</strong> stores weights in 4 bits and dequantizes to FP16 on the fly, targeting <em>memory-bandwidth-bound</em> decoding. <strong>W8A8/FP8</strong> keeps both weights and activations in 8 bits to use faster 8-bit Tensor Cores, targeting <em>compute-bound</em> prefill and large batches.'
+      },
+      {
+        q: 'How does SmoothQuant make W8A8 quantization work when Transformer activations have large channel-wise outliers?',
+        a: 'It divides spiky activation channels by a smoothing factor $m$ and multiplies the corresponding weight rows by $m$: $(X \\cdot \\text{diag}(m)^{-1})(\\text{diag}(m) \\cdot W) = XW$, shifting quantization difficulty from activations onto weights without changing the math.'
+      },
+      {
+        q: 'How do GPTQ, AWQ, and NF4 differ in how they preserve 4-bit accuracy?',
+        a: '<strong>GPTQ</strong> adjusts remaining unquantized weights to compensate for rounding error; <strong>AWQ</strong> scales up the ~1% of weight channels tied to large activations before rounding; <strong>NF4</strong> places its 16 bins at Gaussian quantiles instead of uniform ticks.'
+      },
+      {
+        q: 'Why does Quantization-Aware Training (QAT) need a Straight-Through Estimator (STE)?',
+        a: 'Because the <code>round()</code> operation has a derivative of zero almost everywhere; STE passes the upstream gradient straight through as if the derivative were $1$ inside the clipping range.'
+      }
+    ];
+  </script>
+</body>
+</html>

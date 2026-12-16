@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sequence Packing</title>
+
+  <link rel="stylesheet" href="katex/katex.min.css" onerror="this.onerror=null;this.href='https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css';">
+  <script defer src="katex/katex.min.js" onerror="this.onerror=null;this.src='https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js';"></script>
+  <script defer src="katex/contrib/auto-render.min.js" onerror="this.onerror=null;this.src='https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js';"></script>
+  <link rel="stylesheet" href="common.css">
+  <script src="common.js"></script>
+</head>
+<body>
+  <main>
+    <h1>Sequence Packing: Stopping GPUs From Multiplying Zeros</h1>
+
+    <p>
+      GPUs love tidy rectangles. To train a Transformer on a batch of <span class="term" data-term="sym-b">$B$</span> examples in parallel, every row in the batch tensor has to have the exact same length <span class="term" data-term="sym-l">$L$</span>—usually the model's context window (say, 4,096 tokens) or the longest example in that batch.
+    </p>
+    <p>
+      Real text datasets are nowhere near rectangular. In instruction fine-tuning (<span class="term" data-term="sft">SFT</span>) or web pre-training, one example might be 3,800 tokens long while the next ten examples are 250 tokens each. The naive fix is <span class="term" data-term="padding">padding</span>: append thousands of dummy <code>&lt;pad&gt;</code> tokens to every short sequence until it reaches length $L$, then zero out the loss on those pads at the end.
+    </p>
+    <p>
+      That works, and it silently torches your compute budget. Your GPU still runs every projection, <span class="term" data-term="ffn">FFN</span>, and attention head over all those pad tokens—often spending 60% to 85% of training time multiplying zeros. <strong>Sequence packing</strong> eliminates that waste by gluing multiple short documents end-to-end into a single length-$L$ row, turning a sparse padded batch into dense, useful tokens.
+    </p>
+
+    <h2>1. The Padding Tax (and How Packing Reclaims It)</h2>
+    <p>
+      Imagine you have a fixed context window of $L = 4{,}000$ tokens and four training examples of lengths $1{,}000$, $1{,}200$, $800$, and $1{,}000$. With naive padding, each example gets its own row, so the batch tensor holds $4 \times 4{,}000 = 16{,}000$ token slots—of which $12{,}000$ are useless pad tokens.
+    </p>
+    <p>
+      With <span class="term" data-term="sequence-packing">sequence packing</span>, a lightweight <span class="term" data-term="bin-packing">bin-packing</span> pass (such as First-Fit Decreasing) concatenates all four examples into a single row of length $1{,}000 + 1{,}200 + 800 + 1{,}000 = 4{,}000$, separated by end-of-sequence (<span class="term" data-term="eos"><code>&lt;eos&gt;</code></span>) tokens. The number of rows drops from 4 to 1, and token utilization jumps from 25% to 100%.
+    </p>
+
+    <div class="worked">
+      <p><strong>Worked Example (Batch Utilization With vs. Without Packing):</strong></p>
+      <p>
+        Suppose a batch has 4 examples of lengths $[500,\; 700,\; 800,\; 2{,}000]$ and max sequence length $L = 2{,}000$.<br>
+        1. <strong>Naive padding:</strong> 4 rows $\times\; 2{,}000 = \mathbf{8{,}000}$ token slots. Real tokens $= 500 + 700 + 800 + 2{,}000 = \mathbf{4{,}000}$. Utilization $= \frac{4{,}000}{8{,}000} = \mathbf{50\%}$ (half the GPU work is padding).<br>
+        2. <strong>Packed batch:</strong> Group $[500 + 700 + 800 = 2{,}000]$ into Row 1, and $[2{,}000]$ into Row 2. Total slots $= 2 \times 2{,}000 = \mathbf{4{,}000}$. Utilization $= \mathbf{100\%}$—cutting the step time roughly in half.
+      </p>
+    </div>
+
+    <details class="mcq-box" data-correct="C" data-topic="Check 1: Padding Waste Mental Math">
+      <p>You have 5 short SFT examples of length $400$ tokens each, and your batch is padded to $L = 2{,}000$. What fraction of the padded batch consists of wasted <code>&lt;pad&gt;</code> tokens, and how many packed rows of length $2{,}000$ do those 5 examples actually need?</p>
+      <label class="mcq-option" data-explain="Each row has 400 real tokens and 1,600 pads, which is 80% padding, not 20%.">20% padding; needs 2 packed rows.</label>
+      <label class="mcq-option" data-explain="5 * 400 = 2,000 total tokens, which fits into exactly 1 packed row of length 2,000.">80% padding; needs 2 packed rows.</label>
+      <label class="mcq-option" data-explain="Correct. 5 * 400 = 2,000 real tokens out of 5 * 2,000 = 10,000 slots (80% padding), and all 2,000 real tokens fit cleanly into 1 packed row.">80% padding; fits into 1 packed row.</label>
+    </details>
+
+    <h2>2. The Two Silent Bugs: Attention Leaks and Position Drift</h2>
+    <p>
+      Here is the catch: if you just concatenate Document A and Document B into one row and hand it to a standard causal Transformer, training will still run without crashing—and silently degrade your model in two ways.
+    </p>
+    <p>
+      The first bug is <span class="term" data-term="cross-doc"><strong>cross-document attention contamination</strong></span>. Under a normal lower-triangular <span class="term" data-term="causal-mask">causal mask</span>, every token in Document B can attend backward to every token in Document A, even though Document A is a completely unrelated recipe or Python file. Worse, attention is quadratic in sequence length, so letting Document B attend to Document A also wastes extra compute on garbage pairs.
+    </p>
+    <p>
+      The fix is a <span class="term" data-term="block-diagonal"><strong>block-diagonal causal mask</strong></span>: tokens in Document A only attend causally inside Document A, and tokens in Document B only attend causally inside Document B. All cross-document cells in the attention matrix are masked to $-\infty$.
+    </p>
+    <p>
+      The second bug is <span class="term" data-term="pos-reset"><strong>position ID drift</strong></span>. If Document A has 500 tokens, naive concatenation gives the first token of Document B position ID $500$ instead of $0$. With <span class="term" data-term="rope">RoPE</span> or learned positional embeddings, Document B thinks it starts halfway through a long essay. The fix is just as simple: reset the position IDs back to $0, 1, 2, \dots$ at the start of every packed document.
+    </p>
+
+    <div class="figure-box">
+      <svg viewBox="0 0 640 245" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Standard causal mask with cross-document leak versus block-diagonal packed mask with position ID reset">
+        <rect x="0" y="0" width="640" height="245" fill="#ffffff"/>
+        <!-- Left panel: Naive Causal -->
+        <text x="160" y="22" text-anchor="middle" font-family="system-ui, sans-serif" font-size="13" font-weight="700" fill="#111">Naive Concatenation (Leaks!)</text>
+        <text x="160" y="38" text-anchor="middle" font-family="monospace" font-size="11" fill="#555">pos_ids: [0, 1, 2, 3, 4, 5]</text>
+        <!-- 6x6 grid at x=76, y=52, cell=28 -->
+        <!-- Doc A (0,1,2) lower tri -->
+        <rect x="76" y="52" width="28" height="28" fill="#222" stroke="#fff"/>
+        <rect x="76" y="80" width="28" height="28" fill="#222" stroke="#fff"/>
+        <rect x="104" y="80" width="28" height="28" fill="#222" stroke="#fff"/>
+        <rect x="76" y="108" width="28" height="28" fill="#222" stroke="#fff"/>
+        <rect x="104" y="108" width="28" height="28" fill="#222" stroke="#fff"/>
+        <rect x="132" y="108" width="28" height="28" fill="#222" stroke="#fff"/>
+        <!-- Cross-doc leak block (rows 3..5, cols 0..2) -->
+        <rect x="76" y="136" width="84" height="84" fill="#d8d8d8" stroke="#111" stroke-dasharray="4,2"/>
+        <text x="118" y="174" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" font-weight="700" fill="#111">LEAK</text>
+        <text x="118" y="189" text-anchor="middle" font-family="system-ui, sans-serif" font-size="10" fill="#333">B attends A</text>
+        <!-- Doc B (3,4,5) lower tri -->
+        <rect x="160" y="136" width="28" height="28" fill="#222" stroke="#fff"/>
+        <rect x="160" y="164" width="28" height="28" fill="#222" stroke="#fff"/>
+        <rect x="188" y="164" width="28" height="28" fill="#222" stroke="#fff"/>
+        <rect x="160" y="192" width="28" height="28" fill="#222" stroke="#fff"/>
+        <rect x="188" y="192" width="28" height="28" fill="#222" stroke="#fff"/>
+        <rect x="216" y="192" width="28" height="28" fill="#222" stroke="#fff"/>
+        <!-- Outer border -->
+        <rect x="76" y="52" width="168" height="168" fill="none" stroke="#999"/>
+        <text x="64" y="96" text-anchor="end" font-family="monospace" font-size="11" fill="#444">Doc A</text>
+        <text x="64" y="182" text-anchor="end" font-family="monospace" font-size="11" fill="#444">Doc B</text>
+
+        <!-- Right panel: Block-Diagonal Packed -->
+        <text x="475" y="22" text-anchor="middle" font-family="system-ui, sans-serif" font-size="13" font-weight="700" fill="#111">Block-Diagonal Mask + Reset</text>
+        <text x="475" y="38" text-anchor="middle" font-family="monospace" font-size="11" fill="#555">pos_ids: [0, 1, 2 | 0, 1, 2]</text>
+        <!-- Doc A (0,1,2) lower tri at x=391, y=52 -->
+        <rect x="391" y="52" width="28" height="28" fill="#222" stroke="#fff"/>
+        <rect x="391" y="80" width="28" height="28" fill="#222" stroke="#fff"/>
+        <rect x="419" y="80" width="28" height="28" fill="#222" stroke="#fff"/>
+        <rect x="391" y="108" width="28" height="28" fill="#222" stroke="#fff"/>
+        <rect x="419" y="108" width="28" height="28" fill="#222" stroke="#fff"/>
+        <rect x="447" y="108" width="28" height="28" fill="#222" stroke="#fff"/>
+        <!-- Blocked region -->
+        <rect x="391" y="136" width="84" height="84" fill="#f7f7f7" stroke="#e0e0e0"/>
+        <text x="433" y="182" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" fill="#777">masked (-inf)</text>
+        <!-- Doc B (3,4,5) lower tri -->
+        <rect x="475" y="136" width="28" height="28" fill="#222" stroke="#fff"/>
+        <rect x="475" y="164" width="28" height="28" fill="#222" stroke="#fff"/>
+        <rect x="503" y="164" width="28" height="28" fill="#222" stroke="#fff"/>
+        <rect x="475" y="192" width="28" height="28" fill="#222" stroke="#fff"/>
+        <rect x="503" y="192" width="28" height="28" fill="#222" stroke="#fff"/>
+        <rect x="531" y="192" width="28" height="28" fill="#222" stroke="#fff"/>
+        <!-- Outer border -->
+        <rect x="391" y="52" width="168" height="168" fill="none" stroke="#999"/>
+        <text x="379" y="96" text-anchor="end" font-family="monospace" font-size="11" fill="#444">Doc A</text>
+        <text x="379" y="182" text-anchor="end" font-family="monospace" font-size="11" fill="#444">Doc B</text>
+      </svg>
+      <div class="figure-caption">Two 3-token documents packed into a 6-token row. Block-diagonal masking stops Doc B from attending to Doc A and resets position IDs to 0 at the boundary.</div>
+    </div>
+
+    <details class="mcq-box" data-correct="B" data-topic="Check 2: Counting Active Attention Pairs">
+      <p>Two documents of length 3 and length 2 are packed into a single 5-token row. How many active (unmasked) query-key attention pairs exist under a <span class="term" data-term="block-diagonal">block-diagonal causal mask</span> compared to a standard 5-token causal mask?</p>
+      <label class="mcq-option" data-explain="15 is the count for a standard 5-token causal mask (1+2+3+4+5), which still allows the 2-token doc to attend to the 3-token doc.">Both have 15 active pairs.</label>
+      <label class="mcq-option" data-explain="Correct. Block-diagonal has (1+2+3) + (1+2) = 6 + 3 = 9 pairs, whereas standard causal has 1+2+3+4+5 = 15 pairs—blocking the 3 x 2 = 6 cross-document leak pairs.">Block-diagonal has <strong>9</strong> pairs vs. <strong>15</strong> for standard causal (eliminating 6 leaked pairs).</label>
+      <label class="mcq-option" data-explain="5 pairs would only allow each token to attend to itself, with zero past context.">Block-diagonal has 5 pairs vs. 25 for standard causal.</label>
+    </details>
+
+    <h2>3. FlashAttention <code>varlen</code> and the Loss-Averaging Trap</h2>
+    <p>
+      You might worry that building a custom $L \times L$ boolean mask for every packed row eats a lot of GPU memory. At $L = 8{,}192$, a single 2D mask per row has 67 million entries.
+    </p>
+    <p>
+      Modern training stacks never materialize that 2D mask at all. Instead, <span class="term" data-term="flash-varlen">FlashAttention <code>varlen</code></span> takes a flattened 1D stream of packed tokens plus one tiny integer array called <span class="term" data-term="cu-seqlens"><code>cu_seqlens</code></span> (cumulative sequence lengths). For two packed documents of lengths 3 and 2, <code>cu_seqlens</code> is simply <code>[0, 3, 5]</code>. The GPU kernel reads those boundary offsets on the fly and skips all cross-document blocks completely—making attention $O(\sum_i L_i^2)$ instead of $O((\sum_i L_i)^2)$.
+    </p>
+    <p>
+      There is one subtle training bug left to watch out for: <span class="term" data-term="loss-norm"><strong>loss normalization</strong></span>. In standard SFT, people often average the cross-entropy loss per row and then average across the batch. If you do that on packed rows, a row containing one long 2,000-token example and a row containing five 400-token examples get equal weight—even if one row has more masked prompt tokens than the other. Worse, if you compute loss per packed row instead of dividing by the total number of active target tokens across the whole <span class="term" data-term="grad-accum">gradient accumulation</span> step, short packed examples get silently over-weighted or under-weighted. Always sum the token losses and divide by the exact global count of unmasked target tokens.
+    </p>
+
+    <details class="mcq-box" data-correct="A" data-topic="Check 3: Reading cu_seqlens">
+      <p>A packed row is passed to <span class="term" data-term="flash-varlen">FlashAttention <code>varlen</code></span> with <span class="term" data-term="cu-seqlens"><code>cu_seqlens = [0, 4, 7, 10]</code></span>. How many documents are in this row, what are their lengths, and what is the reset position ID of token index 7?</p>
+      <label class="mcq-option" data-explain="Correct. Adjacent differences give lengths 4-0=4, 7-4=3, and 10-7=3 (3 documents). Index 7 is the first token of document 3, so its position ID resets to 0.">3 documents of lengths 4, 3, and 3; token index 7 has position ID <code>0</code>.</label>
+      <label class="mcq-option" data-explain="cu_seqlens has N+1 entries for N documents (including the leading 0), so 4 entries means 3 documents, not 4.">4 documents of lengths 0, 4, 7, and 10; token index 7 has position ID <code>7</code>.</label>
+      <label class="mcq-option" data-explain="Document 2 occupies indices 4, 5, 6 (length 3). Index 7 starts document 3, so its position ID resets to 0, not 3.">3 documents of lengths 4, 3, and 3; token index 7 has position ID <code>3</code>.</label>
+    </details>
+
+    <h2>4. Comparing Batching Strategies</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Strategy</th>
+            <th>How It Works</th>
+            <th>Padding Waste</th>
+            <th>Tradeoff / Failure Mode</th>
+            <th>When to Use</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Naive Max-Length Padding</strong></td>
+            <td>Pad every sequence to global max $L$</td>
+            <td class="num">High (50–85%)</td>
+            <td>Burns most GPU FLOPs and VRAM on <code>&lt;pad&gt;</code> tokens</td>
+            <td>Tiny toy runs or debugging pipelines</td>
+          </tr>
+          <tr>
+            <td><strong>Length-Bucketed Batching</strong></td>
+            <td>Sort/group similar-length examples into the same batch</td>
+            <td class="num">Low (10–25%)</td>
+            <td>Still pads to the longest item in each bucket; reduces batch randomness</td>
+            <td>When your attention kernel does not support variable-length packing</td>
+          </tr>
+          <tr>
+            <td><strong>Naive Packing (No Mask)</strong></td>
+            <td>Concatenate docs with <code>&lt;eos&gt;</code>, standard causal mask</td>
+            <td class="num">~0%</td>
+            <td>Cross-document attention leaks and position ID drift hurt SFT and long-context quality</td>
+            <td>Rough pre-training only (and even there, document masking is better)</td>
+          </tr>
+          <tr>
+            <td><strong>Document-Masked Packing (<span class="term" data-term="flash-varlen"><code>varlen</code></span>)</strong></td>
+            <td>Pack docs + block-diagonal mask via <span class="term" data-term="cu-seqlens"><code>cu_seqlens</code></span> + reset pos IDs</td>
+            <td class="num">~0%</td>
+            <td>Requires careful token-level <span class="term" data-term="loss-norm">loss normalization</span> across grad accumulation</td>
+            <td>Production LLM pre-training, SFT, and DPO/RLHF</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="score-bar"></div>
+
+    <div class="interactive-card" id="spaced-widget"></div>
+  </main>
+
+  <script>
+    var GLOSSARY = {
+      'sym-b': {
+        title: 'Batch Size ($B$)',
+        body: 'Number of sequence rows processed in parallel in a single forward/backward pass.'
+      },
+      'sym-l': {
+        title: 'Sequence Length ($L$)',
+        body: 'Fixed width (in tokens) of each row in the batch tensor, such as $2{,}048$ or $4{,}096$.'
+      },
+      'sft': {
+        title: 'Supervised Fine-Tuning (SFT)',
+        body: 'Training a pre-trained LLM on prompt-response pairs. SFT datasets have huge length variance, making them the biggest beneficiary of sequence packing.'
+      },
+      'padding': {
+        title: 'Padding (<code>&lt;pad&gt;</code>)',
+        body: 'Appending dummy filler tokens to short examples so every row in a batch tensor has the same length $L$. Loss is masked out on pad tokens, but the GPU still computes forward/backward math on them.'
+      },
+      'ffn': {
+        title: 'Feed-Forward Network (FFN)',
+        body: 'Position-wise MLP applied to every token in every Transformer layer. Runs wastefully on <code>&lt;pad&gt;</code> tokens unless sequences are packed.'
+      },
+      'sequence-packing': {
+        title: 'Sequence Packing',
+        body: 'Concatenating multiple shorter training examples end-to-end into a single length-$L$ row to drive token utilization close to 100%.'
+      },
+      'bin-packing': {
+        title: 'Bin Packing (e.g., First-Fit Decreasing)',
+        body: 'A fast greedy algorithm that sorts examples by length and places each into the first available length-$L$ row with enough room left, minimizing leftover pad slots.'
+      },
+      'eos': {
+        title: 'End-of-Sequence Token (<code>&lt;eos&gt;</code>)',
+        body: 'Special delimiter token placed at the end of each document so the model learns when a response or document finishes.'
+      },
+      'cross-doc': {
+        title: 'Cross-Document Attention Contamination',
+        body: 'A silent bug in naive packing where tokens from Document B attend backward to unrelated tokens from Document A across a document boundary.'
+      },
+      'causal-mask': {
+        title: 'Causal Attention Mask',
+        body: 'Lower-triangular mask ensuring token $i$ can only attend to positions $j \\le i$ so future tokens never leak backward.'
+      },
+      'block-diagonal': {
+        title: 'Block-Diagonal Causal Mask',
+        body: 'An attention mask made of separate lower-triangular blocks along the diagonal—one per packed document—so tokens never attend across document boundaries.'
+      },
+      'pos-reset': {
+        title: 'Position ID Reset',
+        body: 'Restarting positional indices at $0, 1, 2, \\dots$ at the beginning of each packed document so Document B is not treated as starting at token index 500.'
+      },
+      'rope': {
+        title: 'Rotary Position Embeddings (RoPE)',
+        body: 'Positional encoding that rotates query and key vectors by an angle proportional to their position ID. Requires resetting position IDs per packed document.'
+      },
+      'flash-varlen': {
+        title: 'FlashAttention varlen',
+        body: 'Variable-length FlashAttention kernel (<code>flash_attn_varlen_func</code>) that computes exact block-diagonal attention on packed 1D token streams without ever allocating an $L \\times L$ mask matrix.'
+      },
+      'cu-seqlens': {
+        title: 'Cumulative Sequence Lengths (<code>cu_seqlens</code>)',
+        body: 'A 1D integer array of boundary offsets (starting with 0) telling FlashAttention where each packed document starts and ends—e.g., <code>[0, 4, 7, 10]</code> for lengths 4, 3, and 3.'
+      },
+      'loss-norm': {
+        title: 'Token-Level Loss Normalization',
+        body: 'Dividing the summed cross-entropy loss by the exact total number of unmasked target tokens across the entire micro-batch/accumulation step, preventing packed rows with different token counts from skewing gradients.'
+      },
+      'grad-accum': {
+        title: 'Gradient Accumulation',
+        body: 'Running multiple smaller micro-batches and summing their gradients before taking one optimizer step to simulate a larger effective batch size.'
+      }
+    };
+
+    var SPACED_CARDS = [
+      {
+        q: 'What are the two silent bugs caused by naive sequence packing (just concatenating documents with <code>&lt;eos&gt;</code>), and how do you fix each?',
+        a: '1. <strong>Cross-document attention leaks</strong> (Doc B attends to Doc A) — fixed by a <strong>block-diagonal causal mask</strong>.<br>2. <strong>Position ID drift</strong> (Doc B starts at index 500 instead of 0) — fixed by <strong>resetting position IDs</strong> to $0, 1, 2, \\dots$ at every document boundary.'
+      },
+      {
+        q: 'How does FlashAttention <code>varlen</code> avoid allocating a huge $L \\times L$ 2D attention mask for packed sequences?',
+        a: 'It accepts a flattened 1D stream of packed tokens plus a tiny 1D <code>cu_seqlens</code> array of cumulative boundary offsets (e.g., <code>[0, 4, 7, 10]</code>), skipping all cross-document blocks inside the kernel.'
+      },
+      {
+        q: 'How does block-diagonal masking change the attention compute complexity of a row of length $L$ packed with $k$ equal documents of length $L/k$?',
+        a: 'Standard causal attention costs $O(L^2)$, whereas block-diagonal attention costs $O(k \\cdot (L/k)^2) = O(L^2 / k)$—cutting attention FLOPs by a factor of $k$ in addition to eliminating padding.'
+      },
+      {
+        q: 'Why can averaging cross-entropy loss per packed row (instead of per active token) introduce gradient bias during SFT?',
+        a: 'Different packed rows contain different numbers of unmasked assistant target tokens. Averaging per row gives every row equal weight, over-weighting tokens in rows with fewer target tokens and under-weighting tokens in dense rows.'
+      }
+    ];
+  </script>
+</body>
+</html>
